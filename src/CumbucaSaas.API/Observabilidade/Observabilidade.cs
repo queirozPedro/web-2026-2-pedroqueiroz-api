@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using CumbucaSaas.API.Assistente;
 using CumbucaSaas.API.Autenticacao;
 using CumbucaSaas.API.PerfilUsuario;
 using CumbucaSaas.API.TempoReal;
@@ -121,12 +122,15 @@ public static class ObservabilidadeExtensions
         var perfil = app.Services.GetRequiredService<IOptions<PerfilOptions>>().Value;
         var origens = config.GetSection("Cors:Origens").Get<string[]>() ?? [];
 
+        var gemini = app.Services.GetRequiredService<IOptions<GeminiOptions>>().Value;
+
         logger.LogInformation(
             EventosLog.ApiIniciada,
-            "API iniciada: ambiente {Ambiente}, Lambda {FuncaoLambda}, WebSocket {WebSocket}, origens do CORS {OrigensCors}.",
+            "API iniciada: ambiente {Ambiente}, Lambda {FuncaoLambda}, WebSocket {WebSocket}, assistente {Assistente}, origens do CORS {OrigensCors}.",
             app.Environment.EnvironmentName,
             funcaoLambda ?? "não (local)",
             string.IsNullOrWhiteSpace(webSocket) ? "desligado" : "ligado",
+            gemini.Configurado ? $"ligado ({gemini.Modelo})" : "desligado",
             origens.Length == 0 ? "nenhuma" : string.Join(", ", origens));
 
         void Faltando(string chave, string efeito) =>
@@ -145,6 +149,11 @@ public static class ObservabilidadeExtensions
         if (string.IsNullOrWhiteSpace(webSocket) && !app.Environment.IsDevelopment())
         {
             Faltando("TempoReal:WebSocketUrl", "os fronts não recebem as atualizações em tempo real.");
+        }
+
+        if (!gemini.Configurado)
+        {
+            Faltando("Gemini:ApiKey", "o chat do funcionário responde que o assistente não está configurado.");
         }
 
         if (string.IsNullOrWhiteSpace(perfil.Bucket) || string.IsNullOrWhiteSpace(perfil.Tabela))

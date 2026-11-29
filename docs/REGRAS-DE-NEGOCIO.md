@@ -22,7 +22,7 @@ não guarda senha (ela fica no Cognito). O front envia o **ID token** do Cognito
 
 | Perfil | Como é definido | Pode (front) | Pode (API) |
 |---|---|---|---|
-| **Funcionário** (administrador) | login com **e-mail e senha** (conta criada em `POST /api/cadastro`) | dashboard, Calendário (atribuir cardápios, ver reservas, fechar dias), Cardápios, Pratos, Feedbacks (status e respostas), Avisos, Administração (funcionários, alunos, restaurante) | dashboard, calendário, dias sem funcionamento, cardápios, pratos, produção, caixa, consumos, estudantes, funcionários (consulta), dados do restaurante, feedbacks (consultar, mudar status e responder), avisos, auditoria |
+| **Funcionário** (administrador) | login com **e-mail e senha** (conta criada em `POST /api/cadastro`) | dashboard, Calendário (atribuir cardápios, ver reservas, fechar dias), Cardápios, Pratos, Feedbacks (status e respostas), Avisos, Administração (funcionários, alunos, restaurante), **chat do assistente** (botão flutuante) | dashboard, calendário, dias sem funcionamento, cardápios, pratos, produção, caixa, consumos, estudantes, funcionários (consulta), dados do restaurante, feedbacks (consultar, mudar status e responder), avisos, auditoria |
 | **Estudante** | login com **Google** e e-mail cujo domínio é `ufersa.edu.br` ou termina em `.ufersa.edu.br` | Calendário (ver e reservar), Feedback | ver o calendário com os cardápios e alergênicos, **reservar** as próximas refeições, **avaliar a refeição servida**, mandar **feedback geral** sobre o RU, ver os próprios feedbacks (com as respostas) e os avisos |
 | **Público externo** | não faz login | — | só aparece como consumo registrado pelo funcionário no balcão |
 | Google com outro domínio | — | tela "sem acesso" | autenticado, mas sem perfil: **403** em tudo |
@@ -75,6 +75,8 @@ Nome completo, e-mail, data de nascimento e senha, todos obrigatórios.
 | `POST/DELETE /api/dias-sem-funcionamento...` | funcionário |
 | `/api/cardapios...`, `/api/pratos...`, `GET /api/alergenos` | funcionário |
 | `GET /api/avisos` (vigentes) | qualquer usuário logado |
+| `POST /api/chat` (assistente) | funcionário |
+| `GET /api/saude` | aberta (sem login) |
 | `GET /api/avisos/todos`, `GET/POST/PUT/DELETE /api/avisos/{id}` | funcionário |
 | `/api/estudantes...` | funcionário |
 | `/api/consumos...` | funcionário |
@@ -352,6 +354,28 @@ Tela "Meu perfil" no front (`/perfil`), para funcionário e estudante.
   mesmo nome em todo lugar. Se a gravação falhar, a foto nova é apagada do bucket.
 - `GET /profile` lê o item do DynamoDB; quem ainda não salvou o perfil vê os dados do cadastro,
   sem foto.
+
+### Assistente do funcionário (`POST /api/chat`, Gemini)
+Chat flutuante do funcionário (o estudante não vê o botão e recebe 403 na rota). Responde
+perguntas sobre os dados do restaurante ("qual foi o cardápio de ontem?", "quantas refeições
+servimos esta semana?").
+- O front manda o **histórico** a cada pergunta: `{ mensagens: [{ papel: "usuario"|"assistente",
+  texto }] }`, até 20 mensagens de até 2000 caracteres, terminando na pergunta. A API não guarda
+  a conversa (o front a deixa no `sessionStorage` da aba e apaga ao sair).
+- A API chama o **Gemini** (`Gemini:Modelo`, padrão `gemini-2.5-flash`) com *function calling*.
+  As ferramentas são **só de leitura** e usam as queries da API, então ficam no **tenant do
+  funcionário**: calendário (cardápio, pratos, alergênicos, reservas, produção, caixa),
+  indicadores (produzido, servido, excedente, estudantes x externos, arrecadação), feedbacks
+  (resumo, médias e os 40 mais recentes, **sem identificar o estudante**), cardápios, pratos,
+  dias sem funcionamento, avisos e dados do restaurante (horários e preços).
+- Responde `{ resposta, consultas }` (markdown simples e as ferramentas usadas, que o front
+  mostra como "Consultou: ...").
+- Limites: até 5 rodadas de consultas e **25 s** no total (a HTTP API corta em 30 s). Período
+  máximo por consulta: 62 dias no calendário, 186 nos indicadores.
+- Sem `Gemini:ApiKey` configurada, a rota responde **503** "assistente não configurado"; falha,
+  limite de uso (429) ou demora do Gemini também viram 503 com a mensagem para o usuário.
+- Logs (EventId 6xxx em [`LOGS.md`](LOGS.md)): duração, consultas feitas e tokens usados, **sem
+  o texto** das perguntas e respostas.
 
 ### Auditoria (`HistoricoAlteracao`, tabela `HistoricoAlteracoes`)
 **Toda gravação feita pelo `SaveEntitiesAsync`** gera uma linha por registro afetado: tabela,

@@ -4,6 +4,7 @@ using Amazon.CognitoIdentityProvider;
 using Amazon.DynamoDBv2;
 using Amazon.S3;
 using Amazon.Lambda.AspNetCoreServer.Hosting;
+using CumbucaSaas.API.Assistente;
 using CumbucaSaas.API.Autenticacao;
 using CumbucaSaas.API.Behaviors;
 using CumbucaSaas.API.Commands;
@@ -182,6 +183,17 @@ builder.Services.AddScoped<IFuncionarioQueries>(sp => new FuncionarioQueries(con
 builder.Services.AddScoped<IAlunoQueries>(sp => new AlunoQueries(connectionString, sp.GetRequiredService<ITenantAtual>()));
 builder.Services.AddScoped<IRestauranteQueries>(sp => new RestauranteQueries(
     connectionString, sp.GetRequiredService<ITenantAtual>(), sp.GetRequiredService<IFotosPerfil>()));
+
+// Assistente do funcionário (chat flutuante): Gemini com consultas só de leitura aos dados
+// do tenant. A chave fica nos User Secrets (Gemini:ApiKey) ou na Lambda (Gemini__ApiKey).
+builder.Services.Configure<GeminiOptions>(builder.Configuration.GetSection(GeminiOptions.Secao));
+builder.Services.AddHttpClient<GeminiCliente>(cliente =>
+{
+    cliente.BaseAddress = new Uri(GeminiCliente.UrlBase);
+    cliente.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddScoped<FerramentasAssistente>();
+builder.Services.AddScoped<AssistenteService>();
 
 // Avisa o front, pela WebSocket API, quando algum command muda os dados.
 builder.Services.Configure<TempoRealOptions>(builder.Configuration.GetSection(TempoRealOptions.Secao));

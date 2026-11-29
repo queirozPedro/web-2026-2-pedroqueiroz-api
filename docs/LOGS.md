@@ -83,6 +83,14 @@ Definidos em `Observabilidade/EventosLog.cs`.
 | 5000 / 5001 | Estudante cadastrado / atualizado pelo perfil | Information |
 | 5010 | Cardápio atribuído num período (contagens) | Information |
 | 5020 | Funcionário cadastrado | Information |
+| 6000 | AssistenteResposta (duração, consultas, tokens) | Information |
+| 6001 | AssistenteConsulta (cada ferramenta usada) | Information |
+| 6002 | GeminiFalha (HTTP, status do Google e dica) | Error |
+| 6003 | GeminiChamada (cada ida ao Gemini) | Debug |
+| 6004 | AssistenteNaoConfigurado (sem `Gemini:ApiKey`) | Warning |
+| 6005 | AssistenteTempoEsgotado (> 25 s) | Warning |
+| 6006 | AssistenteLimiteRodadas | Warning |
+| 6007 | AssistenteSemResposta (bloqueio ou resposta vazia) | Warning |
 | 9000 / 9001 | API iniciada / configuração incompleta | Information / Warning |
 | 9010 | Rota de saúde com problema | Warning |
 
@@ -155,6 +163,21 @@ Integrações com a AWS falhando:
 ```
 fields @timestamp, EventId.Name, State.CodigoErro, Message
 | filter EventId.Id in [4001, 4002, 4011, 4020, 4021, 4031]
+| sort @timestamp desc
+```
+
+Uso do assistente (perguntas, tempo e tokens por dia):
+
+```
+filter EventId.Id = 6000
+| stats count(*) as perguntas, avg(State.DuracaoMs) as mediaMs, sum(State.Tokens) as tokens by bin(1d)
+```
+
+Falhas do assistente:
+
+```
+fields @timestamp, EventId.Name, Message
+| filter EventId.Id in [6002, 6004, 6005, 6006, 6007]
 | sort @timestamp desc
 ```
 

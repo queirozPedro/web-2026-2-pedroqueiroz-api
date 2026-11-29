@@ -9,6 +9,7 @@ namespace CumbucaSaas.API.Observabilidade;
 /// <item>3xxx: autenticação, acesso e perfis.</item>
 /// <item>4xxx: integrações com a AWS (Cognito, S3, DynamoDB, WebSocket).</item>
 /// <item>5xxx: regras de negócio que vale acompanhar (cadastros, períodos...).</item>
+/// <item>6xxx: assistente (chat com o Gemini).</item>
 /// <item>9xxx: inicialização e configuração.</item>
 /// </list>
 /// Ao criar um evento novo, use o próximo número livre da faixa e documente em docs/LOGS.md.
@@ -55,6 +56,16 @@ public static class EventosLog
     public static readonly EventId EstudanteAtualizadoPeloPerfil = new(5001, nameof(EstudanteAtualizadoPeloPerfil));
     public static readonly EventId CardapioAtribuidoNoPeriodo = new(5010, nameof(CardapioAtribuidoNoPeriodo));
     public static readonly EventId FuncionarioCadastrado = new(5020, nameof(FuncionarioCadastrado));
+
+    // 6xxx: assistente
+    public static readonly EventId AssistenteResposta = new(6000, nameof(AssistenteResposta));
+    public static readonly EventId AssistenteConsulta = new(6001, nameof(AssistenteConsulta));
+    public static readonly EventId GeminiFalha = new(6002, nameof(GeminiFalha));
+    public static readonly EventId GeminiChamada = new(6003, nameof(GeminiChamada));
+    public static readonly EventId AssistenteNaoConfigurado = new(6004, nameof(AssistenteNaoConfigurado));
+    public static readonly EventId AssistenteTempoEsgotado = new(6005, nameof(AssistenteTempoEsgotado));
+    public static readonly EventId AssistenteLimiteRodadas = new(6006, nameof(AssistenteLimiteRodadas));
+    public static readonly EventId AssistenteSemResposta = new(6007, nameof(AssistenteSemResposta));
 
     // 9xxx: inicialização
     public static readonly EventId ApiIniciada = new(9000, nameof(ApiIniciada));

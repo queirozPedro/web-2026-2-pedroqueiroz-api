@@ -9,6 +9,9 @@ perfis e permissões, regras de cada entidade, fórmulas do dashboard, padrão d
 pendências. Ao mudar uma regra, atualize o documento no mesmo commit.
 
 - Deploy na AWS (Learner Lab, LabRole): [`aws/DEPLOY.md`](aws/DEPLOY.md)
+- Assistente do funcionário (`POST /api/chat`, Gemini com consultas só de leitura):
+  `src/CumbucaSaas.API/Assistente/`; chave em `Gemini:ApiKey` (User Secrets) ou `Gemini__ApiKey`
+  (Lambda), nunca em arquivo versionado.
 - Logs e monitoramento (id de correlação, EventIds, níveis, consultas do CloudWatch, `GET /api/saude`):
   [`docs/LOGS.md`](docs/LOGS.md)
 - Front: repositório `cumbuca-web` (Angular), pasta irmã deste repositório

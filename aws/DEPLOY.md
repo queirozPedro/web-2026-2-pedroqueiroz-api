@@ -156,6 +156,31 @@ A API chama `AdminCreateUser`, `AdminSetUserPassword` e `AdminDeleteUser`:
   (*AWS Details → AWS CLI → Show*) para `%USERPROFILE%\.aws\credentials`. Elas vencem a cada
   sessão do lab.
 
+### Assistente do funcionário (Gemini)
+
+O chat flutuante do funcionário chama `POST /api/chat`, e a API conversa com o Gemini. Nada
+novo no API Gateway (a rota cai no `ANY /{proxy+}`) e a Lambda já sai para a internet.
+
+1. **Chave**: no [Google AI Studio](https://aistudio.google.com/apikey) → *Create API key*. Ela é
+   segredo: não vai para o GitHub nem para o chat.
+2. **Lambda `CumbucaApi` → Configuração → Variáveis de ambiente → Editar → Adicionar**:
+   `Gemini__ApiKey` = a chave. Opcional: `Gemini__Modelo` para trocar o modelo (padrão
+   `gemini-2.5-flash`).
+3. **Configuração geral**: o tempo limite de `30` s basta (a API desiste do Gemini em 25 s, e
+   a HTTP API não espera mais que 30 s de qualquer jeito).
+4. Teste: entre como funcionário no front, abra o botão do canto inferior direito e pergunte
+   "qual foi o cardápio de ontem?". No CloudWatch aparecem os eventos 6000/6001; sem a chave,
+   o aviso `Configuração Gemini:ApiKey vazia` na inicialização e o 6004 a cada pergunta.
+
+**No Visual Studio** (API local), a chave fica nos User Secrets. Na raiz do `cumbuca-api`:
+
+```powershell
+dotnet user-secrets set "Gemini:ApiKey" "SUA-CHAVE" --project src/CumbucaSaas.API
+```
+
+(ou botão direito no projeto `CumbucaSaas.API` → *Gerenciar Segredos do Usuário* e acrescente
+`"Gemini:ApiKey": "SUA-CHAVE"`). Reinicie a API depois.
+
 ## 7. Testar tudo
 
 1. Abra o front no Amplify e entre no dashboard: os dados vêm da API e aparece o selo **Ao vivo**.
@@ -171,5 +196,7 @@ Quando o banco existir, o `PATCH /api/feedbacks/{id}/status` faz esse broadcast 
 |---|---|
 | WebSocket recusa a conexão (500) | CloudWatch → `/aws/lambda/CumbucaWebSocket`. Quase sempre `TABELA_CONEXOES` errada, tabela com outro nome ou função sem a LabRole. |
 | `/api/dashboard` devolve 500 | CloudWatch → `/aws/lambda/CumbucaApi`. Confira o manipulador `CumbucaSaas.API` e se o zip tem os arquivos na raiz. |
+| Chat responde "assistente não configurado" | Falta `Gemini__ApiKey` na Lambda (ou `Gemini:ApiKey` nos User Secrets, local). |
+| Chat responde "indisponível" | CloudWatch, EventId 6002: a mensagem traz o HTTP do Google e a dica (chave inválida, modelo inexistente, cota). |
 | Erro de CORS no navegador | `Cors__Origens__0` diferente da URL do Amplify (https, sem barra no fim). |
 | Primeira chamada demora uns segundos | Cold start do .NET no Lambda; as seguintes são rápidas. |
