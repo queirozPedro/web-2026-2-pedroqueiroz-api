@@ -18,15 +18,21 @@ public sealed class GeminiOptions
     /// <summary>Chave da API do Gemini (Google AI Studio). Vazia desliga o assistente (503).</summary>
     public string? ApiKey { get; set; }
 
-    /// <summary>Modelo usado no generateContent.</summary>
-    public string Modelo { get; set; } = "gemini-2.5-flash";
+    /// <summary>Modelo usado no generateContent (o 2.5 foi descontinuado para chaves novas).</summary>
+    public string Modelo { get; set; } = "gemini-3.8-flash";
 
     /// <summary>
-    /// thinkingBudget do modelo: 0 desliga o "raciocínio" e deixa a resposta bem mais rápida
-    /// (a HTTP API corta a requisição em 30 s). Nulo não manda o campo (use para modelos que
-    /// não aceitam thinkingBudget).
+    /// thinkingLevel dos modelos Gemini 3 ("minimal", "low", "medium", "high"): quanto o
+    /// modelo "pensa" antes de responder. Menos é mais rápido; a resposta inteira (com as
+    /// consultas) precisa caber em 25 s. Vazio não manda o campo (padrão do modelo, mais lento).
     /// </summary>
-    public int? OrcamentoRaciocinio { get; set; } = 0;
+    public string? NivelRaciocinio { get; set; } = "low";
+
+    /// <summary>
+    /// thinkingBudget, só para modelos Gemini 2.5 (0 desliga o raciocínio). Ignorado quando
+    /// <see cref="NivelRaciocinio"/> está preenchido; os modelos 3 usam o nível.
+    /// </summary>
+    public int? OrcamentoRaciocinio { get; set; }
 
     /// <summary>Tempo máximo da conversa inteira com o Gemini (todas as idas e voltas).</summary>
     public int TempoLimiteSegundos { get; set; } = 25;
@@ -100,10 +106,11 @@ public sealed class GeminiCliente(
                     resposta.StatusCode);
             }
 
-            logger.LogDebug(
+            // Information: com o chat demorando, é aqui que se vê quanto cada ida ao Gemini levou.
+            logger.LogInformation(
                 EventosLog.GeminiChamada,
-                "Gemini respondeu em {DuracaoMs} ms (modelo {Modelo}).",
-                cronometro.ElapsedMilliseconds, o.Modelo);
+                "Gemini respondeu em {DuracaoMs} ms (modelo {Modelo}, raciocínio {NivelRaciocinio}).",
+                cronometro.ElapsedMilliseconds, o.Modelo, string.IsNullOrWhiteSpace(o.NivelRaciocinio) ? "padrão" : o.NivelRaciocinio);
 
             return TentarLer(texto)?.AsObject()
                 ?? throw new GeminiException("O Gemini devolveu uma resposta que não é JSON.");
@@ -125,7 +132,7 @@ public sealed class GeminiCliente(
     /// <summary>O que conferir para cada status, direto no log.</summary>
     private static string Dica(HttpStatusCode status) => (int)status switch
     {
-        400 => "Confira o nome do modelo (Gemini:Modelo) e o Gemini:OrcamentoRaciocinio (alguns modelos não aceitam).",
+        400 => "Confira o nome do modelo (Gemini:Modelo) e o Gemini:NivelRaciocinio (\"minimal\", \"low\", \"medium\" ou \"high\"; vazio para não mandar).",
         401 or 403 => "Chave inválida, revogada ou sem a Generative Language API ativada no projeto.",
         404 => "Modelo inexistente ou descontinuado: troque o Gemini:Modelo.",
         429 => "Cota ou limite por minuto da chave esgotado: espere ou aumente o limite no Google AI Studio.",

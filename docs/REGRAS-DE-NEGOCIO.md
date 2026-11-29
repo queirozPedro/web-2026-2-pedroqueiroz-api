@@ -377,7 +377,8 @@ servimos esta semana?").
   na hora, chama `POST /api/chat` com o token (as mesmas regras e permissões) e devolve
   `chat-resposta` ou `chat-erro` **só para aquela conexão**. Sem conexão, o front usa o
   `POST /api/chat` direto.
-- A API chama o **Gemini** (`Gemini:Modelo`, padrão `gemini-2.5-flash`) com *function calling*.
+- A API chama o **Gemini** (`Gemini:Modelo`, padrão `gemini-3.8-flash`, com `Gemini:NivelRaciocinio` = `low` para responder
+  rápido) com *function calling*.
   As ferramentas são **só de leitura** e usam as queries da API, então ficam no **tenant do
   funcionário**: calendário (cardápio, pratos, alergênicos, reservas, produção, caixa),
   indicadores (produzido, servido, excedente, estudantes x externos, arrecadação), feedbacks

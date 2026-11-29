@@ -150,8 +150,14 @@ public sealed class AssistenteService(
     private static JsonObject Geracao(GeminiOptions o)
     {
         var geracao = new JsonObject { ["temperature"] = 0.2 };
-        if (o.OrcamentoRaciocinio is int orcamento)
+        if (!string.IsNullOrWhiteSpace(o.NivelRaciocinio))
         {
+            // Gemini 3: quanto menos raciocínio, mais rápida a resposta.
+            geracao["thinkingConfig"] = new JsonObject { ["thinkingLevel"] = o.NivelRaciocinio.Trim() };
+        }
+        else if (o.OrcamentoRaciocinio is int orcamento)
+        {
+            // Gemini 2.5: 0 desliga o raciocínio.
             geracao["thinkingConfig"] = new JsonObject { ["thinkingBudget"] = orcamento };
         }
 

@@ -188,8 +188,10 @@ a resposta só para aquela conexão. Sem WebSocket (local, ou conexão caída), 
 1. **Chave**: no [Google AI Studio](https://aistudio.google.com/apikey) → *Create API key*. Ela é
    segredo: não vai para o GitHub nem para o chat.
 2. **Lambda `CumbucaApi` → Configuração → Variáveis de ambiente → Editar → Adicionar**:
-   `Gemini__ApiKey` = a chave. Opcional: `Gemini__Modelo` para trocar o modelo (padrão
-   `gemini-2.5-flash`).
+   `Gemini__ApiKey` = a chave. Opcionais: `Gemini__Modelo` para trocar o modelo (padrão
+   `gemini-3.8-flash`; se o Google descontinuar, o log 6002 diz qual usar) e
+   `Gemini__NivelRaciocinio` (`minimal`, `low`, `medium` ou `high`; padrão `low`). Mais
+   raciocínio deixa a resposta mais lenta, e ela precisa caber em 25 s.
 3. **Tabela da conversa (DynamoDB)**: cada funcionário tem a conversa guardada, e o que passar
    de 30 dias é apagado pelo TTL.
    1. **DynamoDB → Tabelas → Criar tabela**:
