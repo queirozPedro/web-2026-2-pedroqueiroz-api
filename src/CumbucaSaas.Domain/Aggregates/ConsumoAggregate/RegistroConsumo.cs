@@ -1,5 +1,6 @@
 using CumbucaSaas.Domain.Aggregates.CalendarioAggregate;
 using CumbucaSaas.Domain.Aggregates.EstudanteAggregate;
+using CumbucaSaas.Domain.Aggregates.TenantAggregate;
 using CumbucaSaas.Domain.SeedWork;
 
 namespace CumbucaSaas.Domain.Aggregates.ConsumoAggregate;
@@ -7,7 +8,8 @@ namespace CumbucaSaas.Domain.Aggregates.ConsumoAggregate;
 /// <summary>
 /// Uma refeição servida no ponto de venda. É a base dos indicadores: contagem de
 /// servidos, estudantes x externos, fluxo por hora e valor estimado.
-/// O valor pago não vem de fora: sai do cardápio do turno conforme o tipo de cliente.
+/// O valor pago não vem de fora: sai dos preços do restaurante para o turno, conforme o
+/// tipo de cliente (aluno ou visitante).
 /// A data é a do turno (CalendarioRefeicao), por isso só o horário fica aqui.
 /// </summary>
 public class RegistroConsumo : AggregateRoot, IPertenceAoTenant
@@ -56,15 +58,19 @@ public class RegistroConsumo : AggregateRoot, IPertenceAoTenant
 
     public FormaIdentificacao FormaIdentificacao { get; private set; }
 
-    /// <summary>Estudante ativo, identificado por QR Code ou matrícula; paga o subsidiado (ou nada, se isento).</summary>
+    /// <summary>
+    /// Estudante ativo, identificado por QR Code ou matrícula; paga o preço do aluno no turno
+    /// (ou nada, se isento). <paramref name="precos"/>: horário e preços do restaurante no turno.
+    /// </summary>
     public static RegistroConsumo DeEstudante(
         CalendarioRefeicao turno,
+        TurnoRestaurante precos,
         Estudante estudante,
         TimeOnly horario,
         FormaPagamento? formaPagamento,
         FormaIdentificacao formaIdentificacao)
     {
-        var cardapio = ExigirCardapio(turno);
+        ExigirCardapio(turno);
         ExigirHorarioDoTurno(turno, horario);
 
         if (!estudante.EstaAtivo)
@@ -78,7 +84,9 @@ public class RegistroConsumo : AggregateRoot, IPertenceAoTenant
             throw new DomainException("Estudante é identificado por QR Code ou matrícula.");
         }
 
-        var valor = estudante.TipoSubsidio.Id == TipoSubsidio.Isento.Id ? 0m : cardapio.PrecoSubsidiado;
+        var valor = estudante.TipoSubsidio.Id == TipoSubsidio.Isento.Id
+            ? 0m
+            : precos.PrecoAluno ?? throw SemPreco("do aluno");
 
         return new RegistroConsumo(
             turno.Id,
@@ -90,24 +98,37 @@ public class RegistroConsumo : AggregateRoot, IPertenceAoTenant
             formaIdentificacao);
     }
 
-    /// <summary>Público externo: sem cadastro, identificado no balcão, paga o preço integral.</summary>
-    public static RegistroConsumo DeExterno(CalendarioRefeicao turno, TimeOnly horario, FormaPagamento? formaPagamento)
+    /// <summary>Visitante (público externo): sem cadastro, identificado no balcão, paga o preço do visitante no turno.</summary>
+    public static RegistroConsumo DeExterno(
+        CalendarioRefeicao turno,
+        TurnoRestaurante precos,
+        TimeOnly horario,
+        FormaPagamento? formaPagamento)
     {
-        var cardapio = ExigirCardapio(turno);
+        ExigirCardapio(turno);
         ExigirHorarioDoTurno(turno, horario);
+        var valor = precos.PrecoVisitante ?? throw SemPreco("do visitante");
 
         return new RegistroConsumo(
             turno.Id,
             TipoCliente.Externo,
             null,
             horario,
-            cardapio.PrecoIntegral,
-            ExigirFormaPagamento(cardapio.PrecoIntegral, formaPagamento),
+            valor,
+            ExigirFormaPagamento(valor, formaPagamento),
             FormaIdentificacao.Balcao);
     }
 
-    private static Cardapio ExigirCardapio(CalendarioRefeicao turno) =>
-        turno.Cardapio ?? throw new DomainException("O turno ainda não tem cardápio (preços) cadastrado.");
+    private static void ExigirCardapio(CalendarioRefeicao turno)
+    {
+        if (turno.CardapioId is null)
+        {
+            throw new DomainException("O turno ainda não tem cardápio atribuído no calendário.");
+        }
+    }
+
+    private static DomainException SemPreco(string qual) =>
+        new($"O preço {qual} neste turno ainda não foi configurado. Defina-o na tela Restaurante.");
 
     private static void ExigirHorarioDoTurno(CalendarioRefeicao turno, TimeOnly horario)
     {

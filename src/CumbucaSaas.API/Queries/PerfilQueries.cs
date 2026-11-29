@@ -6,6 +6,7 @@ namespace CumbucaSaas.API.Queries;
 /// <summary>
 /// Perfil do usuário logado (GET /profile). FotoUrl é um link temporário (1 hora) para
 /// a foto no S3, ou nulo sem foto. AtualizadoEm (UTC) é nulo enquanto o perfil não foi salvo.
+/// Matricula e Curso vêm do cadastro do RU (só estudante; nulos enquanto ele não informar).
 /// </summary>
 public sealed record PerfilViewModel(
     string Email,
@@ -13,7 +14,9 @@ public sealed record PerfilViewModel(
     DateOnly? DataNascimento,
     string? Perfil,
     string? FotoUrl,
-    DateTime? AtualizadoEm);
+    DateTime? AtualizadoEm,
+    string? Matricula,
+    string? Curso);
 
 public interface IPerfilQueries
 {
@@ -36,6 +39,7 @@ public sealed class PerfilQueries(
         int usuarioId,
         CancellationToken cancellationToken = default)
     {
+        var cadastro = await usuarios.ObterAsync(usuarioId, cancellationToken);
         var salvo = await perfis.ObterAsync(idExterno, tenantAtual.Obrigatorio(), cancellationToken);
         if (salvo is not null)
         {
@@ -45,12 +49,15 @@ public sealed class PerfilQueries(
                 salvo.DataNascimento,
                 salvo.Perfil,
                 salvo.FotoChave is null ? null : await fotos.LinkTemporarioAsync(salvo.FotoChave),
-                DateTime.SpecifyKind(salvo.AtualizadoEmUtc, DateTimeKind.Utc));
+                DateTime.SpecifyKind(salvo.AtualizadoEmUtc, DateTimeKind.Utc),
+                cadastro?.Matricula,
+                cadastro?.Curso);
         }
 
-        var cadastro = await usuarios.ObterAsync(usuarioId, cancellationToken);
         return cadastro is null
             ? null
-            : new PerfilViewModel(cadastro.Email, cadastro.Nome, cadastro.DataNascimento, cadastro.Perfil, null, null);
+            : new PerfilViewModel(
+                cadastro.Email, cadastro.Nome, cadastro.DataNascimento, cadastro.Perfil, null, null,
+                cadastro.Matricula, cadastro.Curso);
     }
 }

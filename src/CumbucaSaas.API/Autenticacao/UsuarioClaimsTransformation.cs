@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json;
 using CumbucaSaas.API.Commands;
+using CumbucaSaas.API.Observabilidade;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
 
@@ -11,7 +12,8 @@ namespace CumbucaSaas.API.Autenticacao;
 /// define o tenant da requisição e acrescenta ao usuário o perfil (role), o status do
 /// cadastro e os Ids do banco, usados pelas policies e pelos controllers.
 /// </summary>
-internal sealed class UsuarioClaimsTransformation(IMediator mediator) : IClaimsTransformation
+internal sealed class UsuarioClaimsTransformation(IMediator mediator, ILogger<UsuarioClaimsTransformation> logger)
+    : IClaimsTransformation
 {
     public async Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
     {
@@ -27,9 +29,26 @@ internal sealed class UsuarioClaimsTransformation(IMediator mediator) : IClaimsT
         var sub = principal.FindFirst("sub")?.Value;
         var email = principal.FindFirst("email")?.Value;
 
-        if (!string.IsNullOrEmpty(sub) && !string.IsNullOrEmpty(email))
+        if (string.IsNullOrEmpty(sub) || string.IsNullOrEmpty(email))
+        {
+            // Access token no lugar do ID token, ou User Pool sem o atributo email.
+            logger.LogWarning(
+                EventosLog.TokenRecusado,
+                "Token válido sem {ClaimFaltando}: o front deve mandar o ID token (com e-mail). O usuário fica sem perfil.",
+                string.IsNullOrEmpty(sub) ? "sub" : "email");
+        }
+        else
         {
             var resultado = await mediator.Send(new RegistrarAcessoCommand(sub, email, LoginGoogle(principal)));
+            if (resultado.IsFailed)
+            {
+                // O usuário segue sem perfil (403 em tudo); o motivo fica aqui.
+                logger.LogWarning(
+                    EventosLog.FalhaAoRegistrarAcesso,
+                    "Não foi possível registrar o acesso do token (sub {Sub}): {Motivos}",
+                    sub, string.Join(" | ", resultado.Errors.Select(e => e.Message)));
+            }
+
             var acesso = resultado.ValueOrDefault;
 
             if (acesso?.UsuarioId is int usuarioId)

@@ -2,16 +2,19 @@ using CumbucaSaas.API.TempoReal;
 using CumbucaSaas.Domain.Aggregates.CalendarioAggregate;
 using CumbucaSaas.Domain.Aggregates.ConsumoAggregate;
 using CumbucaSaas.Domain.Aggregates.EstudanteAggregate;
+using CumbucaSaas.Domain.Aggregates.TenantAggregate;
 using CumbucaSaas.Domain.SeedWork;
 using FluentResults;
 using FluentValidation;
 using MediatR;
+using CumbucaSaas.API.Queries;
+using CumbucaSaas.Infrastructure;
 
 namespace CumbucaSaas.API.Commands;
 
 /// <summary>
 /// Funcionário registra uma refeição servida no ponto de venda. O valor pago é
-/// calculado pelo cardápio do turno; o horário, se não vier, é o atual (Brasília).
+/// calculado pelos preços do restaurante no turno; o horário, se não vier, é o atual (Brasília).
 /// Devolve o Id criado.
 /// </summary>
 public sealed record RegistrarConsumoCommand(
@@ -68,6 +71,8 @@ public sealed class RegistrarConsumoCommandHandler(
     IRegistroConsumoRepository consumos,
     ICalendarioRefeicaoRepository calendarios,
     IEstudanteRepository estudantes,
+    ITenantRepository tenants,
+    ITenantAtual tenantAtual,
     INotificadorTempoReal notificador)
     : IRequestHandler<RegistrarConsumoCommand, Result<int>>
 {
@@ -80,6 +85,13 @@ public sealed class RegistrarConsumoCommandHandler(
                 $"Turno {command.CalendarioRefeicaoId} não encontrado no calendário."));
         }
 
+        var tenant = await tenants.ObterAsync(tenantAtual.Obrigatorio(), cancellationToken);
+        if (tenant is null)
+        {
+            return Result.Fail<int>(new NaoEncontradoError("Restaurante não encontrado."));
+        }
+
+        var precos = tenant.DoTurno(turno.Turno);
         var tipo = Enumeration.FromName<TipoCliente>(command.TipoCliente);
         var horario = command.Horario ?? HoraLocal.HorarioAtual;
         FormaPagamento? formaPagamento = string.IsNullOrEmpty(command.FormaPagamento)
@@ -101,17 +113,17 @@ public sealed class RegistrarConsumoCommandHandler(
                     ? FormaIdentificacao.Matricula
                     : Enumeration.FromName<FormaIdentificacao>(command.FormaIdentificacao);
 
-                consumo = RegistroConsumo.DeEstudante(turno, estudante, horario, formaPagamento, identificacao);
+                consumo = RegistroConsumo.DeEstudante(turno, precos, estudante, horario, formaPagamento, identificacao);
             }
             else
             {
-                consumo = RegistroConsumo.DeExterno(turno, horario, formaPagamento);
+                consumo = RegistroConsumo.DeExterno(turno, precos, horario, formaPagamento);
             }
         }
         catch (DomainException erro)
         {
-            // Regras que dependem do estado (sem cardápio, fora do horário, estudante
-            // inativo...) ficam no domínio; aqui viram 409 com a mensagem dele.
+            // Regras que dependem do estado (sem cardápio, sem preço, fora do horário,
+            // estudante inativo...) ficam no domínio; aqui viram 409 com a mensagem dele.
             return Result.Fail<int>(new ConflitoError(erro.Message));
         }
 

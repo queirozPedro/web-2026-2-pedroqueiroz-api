@@ -2,7 +2,6 @@ using CumbucaSaas.API.Queries;
 using CumbucaSaas.API.TempoReal;
 using CumbucaSaas.Domain.Aggregates.CalendarioAggregate;
 using CumbucaSaas.Domain.Aggregates.TenantAggregate;
-using CumbucaSaas.Domain.SeedWork;
 using CumbucaSaas.Infrastructure;
 using FluentResults;
 using FluentValidation;
@@ -10,13 +9,17 @@ using MediatR;
 
 namespace CumbucaSaas.API.Commands;
 
-/// <summary>Turno servido num dia da semana. <paramref name="DiaSemana"/>: 0 = domingo ... 6 = sábado.</summary>
-public sealed record HorarioFuncionamentoDados(int DiaSemana, string Turno, TimeOnly Abertura, TimeOnly Fechamento);
+/// <summary>Horário e preços (R$) de um turno do restaurante, iguais todos os dias.</summary>
+public sealed record TurnoRestauranteDados(
+    TimeOnly Abertura,
+    TimeOnly Fechamento,
+    decimal PrecoAluno,
+    decimal PrecoVisitante);
 
 /// <summary>
 /// PUT /api/restaurante: o funcionário altera os dados do restaurante (tenant) em que está:
-/// nome, responsável, local, cores do app e horário de funcionamento da semana inteira
-/// (dia sem horário = fechado).
+/// nome, responsável, local, cores do app e o horário e os preços do almoço e da janta.
+/// Os dias futuros do calendário ainda sem movimento passam a usar o horário novo.
 /// </summary>
 public sealed record AtualizarRestauranteCommand(
     string Nome,
@@ -26,7 +29,8 @@ public sealed record AtualizarRestauranteCommand(
     string Uf,
     string CorPrincipal,
     string CorSecundaria,
-    IReadOnlyList<HorarioFuncionamentoDados> Horarios) : IRequest<Result>;
+    TurnoRestauranteDados Almoco,
+    TurnoRestauranteDados Janta) : IRequest<Result>;
 
 public sealed class AtualizarRestauranteCommandValidator : AbstractValidator<AtualizarRestauranteCommand>
 {
@@ -44,36 +48,34 @@ public sealed class AtualizarRestauranteCommandValidator : AbstractValidator<Atu
         RuleFor(c => c.CorPrincipal).Cor("principal");
         RuleFor(c => c.CorSecundaria).Cor("secundária");
 
-        RuleFor(c => c.Horarios).NotNull().WithMessage("Informe o horário de funcionamento.");
-        RuleForEach(c => c.Horarios).ChildRules(horario =>
-        {
-            horario.RuleFor(h => h.DiaSemana).InclusiveBetween(0, 6)
-                .WithMessage("Dia da semana inválido (0 = domingo ... 6 = sábado).");
-            horario.RuleFor(h => h.Turno)
-                .Must(turno => Enumeration.TryFromName<Turno>(turno, out _))
-                .WithMessage(h => $"Turno '{h.Turno}' inválido. Use: {string.Join(", ", Enumeration.GetAll<Turno>())}.");
-            horario.RuleFor(h => h.Fechamento).GreaterThan(h => h.Abertura)
-                .WithMessage("O fechamento do turno deve ser depois da abertura.");
-        });
+        RuleFor(c => c.Almoco).NotNull().WithMessage("Informe o horário e os preços do almoço.")
+            .SetValidator(new TurnoRestauranteValidator("almoço"));
+        RuleFor(c => c.Janta).NotNull().WithMessage("Informe o horário e os preços da janta.")
+            .SetValidator(new TurnoRestauranteValidator("janta"));
 
-        // Regras entre os horários (um almoço e uma janta por dia, sem sobrepor), quando
-        // cada horário já é válido sozinho.
-        RuleFor(c => c.Horarios)
-            .Must(horarios => Tenant.ErroNosHorarios(Converter(horarios)) is null)
-            .When(c => c.Horarios is not null && c.Horarios.All(HorarioValido))
-            .WithMessage(c => Tenant.ErroNosHorarios(Converter(c.Horarios))!);
+        // Pelo comando inteiro: sem acessar Almoco/Janta quando vierem nulos.
+        RuleFor(c => c)
+            .Must(c => c.Almoco is null || c.Janta is null || c.Almoco.Fechamento <= c.Janta.Abertura)
+            .OverridePropertyName("Almoco")
+            .WithMessage("O almoço precisa terminar antes de a janta abrir.");
     }
 
-    private static bool HorarioValido(HorarioFuncionamentoDados h) =>
-        h.DiaSemana is >= 0 and <= 6
-        && Enumeration.TryFromName<Turno>(h.Turno, out _)
-        && h.Fechamento > h.Abertura;
+    private sealed class TurnoRestauranteValidator : AbstractValidator<TurnoRestauranteDados>
+    {
+        public TurnoRestauranteValidator(string turno)
+        {
+            RuleFor(t => t.Fechamento).GreaterThan(t => t.Abertura)
+                .WithMessage($"O fechamento do {turno} deve ser depois da abertura.");
 
-    internal static List<HorarioFuncionamento> Converter(IEnumerable<HorarioFuncionamentoDados> horarios) =>
-        horarios
-            .Select(h => new HorarioFuncionamento(
-                (DayOfWeek)h.DiaSemana, Enumeration.FromName<Turno>(h.Turno), h.Abertura, h.Fechamento))
-            .ToList();
+            // numeric(10,2) no banco: até 8 dígitos inteiros e 2 casas decimais.
+            RuleFor(t => t.PrecoAluno).GreaterThan(0).PrecisionScale(10, 2, true)
+                .WithMessage($"Informe o preço do aluno no {turno} (maior que zero, com até 2 casas).");
+            RuleFor(t => t.PrecoVisitante).GreaterThan(0).PrecisionScale(10, 2, true)
+                .WithMessage($"Informe o preço do visitante no {turno} (maior que zero, com até 2 casas).");
+            RuleFor(t => t.PrecoAluno).LessThanOrEqualTo(t => t.PrecoVisitante)
+                .WithMessage($"No {turno}, o preço do aluno não pode ser maior que o do visitante.");
+        }
+    }
 }
 
 internal static class RegrasRestaurante
@@ -91,6 +93,7 @@ internal static class RegrasRestaurante
 
 public sealed class AtualizarRestauranteCommandHandler(
     ITenantRepository tenants,
+    ICalendarioRefeicaoRepository calendarios,
     ITenantAtual tenantAtual,
     INotificadorTempoReal notificador)
     : IRequestHandler<AtualizarRestauranteCommand, Result>
@@ -103,13 +106,40 @@ public sealed class AtualizarRestauranteCommandHandler(
             return Result.Fail(new NaoEncontradoError("Restaurante não encontrado."));
         }
 
+        var almoco = Converter(command.Almoco);
+        var janta = Converter(command.Janta);
+        var almocoMudou = !tenant.Almoco.MesmoHorario(almoco);
+        var jantaMudou = !tenant.Janta.MesmoHorario(janta);
+
         tenant.AtualizarDados(command.Nome, command.NomeResponsavel, command.Endereco, command.Cidade, command.Uf);
         tenant.DefinirCores(command.CorPrincipal, command.CorSecundaria);
-        tenant.DefinirHorarios(AtualizarRestauranteCommandValidator.Converter(command.Horarios));
+        tenant.DefinirTurnos(almoco, janta);
+
+        // Dias que ainda vão acontecer seguem o horário novo; passado e hoje ficam como foram.
+        foreach (var (turno, mudou, horario) in new[] { (Turno.Almoco, almocoMudou, almoco), (Turno.Janta, jantaMudou, janta) })
+        {
+            if (!mudou)
+            {
+                continue;
+            }
+
+            foreach (var dia in await calendarios.ListarFuturosSemMovimentoAsync(turno, HoraLocal.Hoje, cancellationToken))
+            {
+                dia.AjustarHorario(horario.Abertura, horario.Fechamento);
+            }
+        }
+
         await tenants.UnitOfWork.SaveEntitiesAsync(cancellationToken);
 
         await notificador.NotificarAsync("restaurante-atualizado", cancellationToken);
+        if (almocoMudou || jantaMudou)
+        {
+            await notificador.NotificarAsync("dashboard-atualizado", cancellationToken);
+        }
 
         return Result.Ok();
     }
+
+    private static TurnoRestaurante Converter(TurnoRestauranteDados dados) =>
+        new(dados.Abertura, dados.Fechamento, dados.PrecoAluno, dados.PrecoVisitante);
 }

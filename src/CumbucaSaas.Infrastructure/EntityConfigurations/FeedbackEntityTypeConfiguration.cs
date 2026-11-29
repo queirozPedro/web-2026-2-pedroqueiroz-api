@@ -1,5 +1,7 @@
+using CumbucaSaas.Domain.Aggregates.CalendarioAggregate;
 using CumbucaSaas.Domain.Aggregates.EstudanteAggregate;
 using CumbucaSaas.Domain.Aggregates.FeedbackAggregate;
+using CumbucaSaas.Domain.Aggregates.UsuarioAggregate;
 using CumbucaSaas.Domain.SeedWork;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -33,6 +35,16 @@ internal sealed class FeedbackEntityTypeConfiguration : IEntityTypeConfiguration
             .HasForeignKey(f => f.CategoriaFeedbackId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // Refeição avaliada (nula só nos feedbacks de antes dos cardápios). Um feedback por
+        // estudante em cada refeição.
+        builder.HasOne<CalendarioRefeicao>()
+            .WithMany()
+            .HasForeignKey(f => f.CalendarioRefeicaoId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(f => new { f.EstudanteId, f.CalendarioRefeicaoId })
+            .IsUnique()
+            .HasFilter("\"CalendarioRefeicaoId\" IS NOT NULL");
+
         // Enumeration é gravada pelo Id.
         builder.Property(f => f.Status)
             .HasColumnName("StatusId")
@@ -55,5 +67,23 @@ internal sealed class FeedbackEntityTypeConfiguration : IEntityTypeConfiguration
 
         // A coleção pública é somente leitura; o EF escreve no campo _avaliacoes.
         builder.Navigation(f => f.Avaliacoes).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // Respostas da equipe: parte do agregado; o autor é um Usuario (Restrict).
+        builder.OwnsMany(f => f.Respostas, resposta =>
+        {
+            resposta.ToTable("RespostasFeedback");
+            resposta.WithOwner().HasForeignKey("FeedbackId");
+            resposta.HasKey(r => r.Id);
+            resposta.Ignore(r => r.DomainEvents);
+
+            resposta.Property(r => r.Texto).HasMaxLength(RespostaFeedback.TextoTamanhoMaximo).IsRequired();
+            resposta.Property(r => r.CriadaEm).IsRequired();
+            resposta.HasOne<Usuario>()
+                .WithMany()
+                .HasForeignKey(r => r.UsuarioId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Navigation(f => f.Respostas).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

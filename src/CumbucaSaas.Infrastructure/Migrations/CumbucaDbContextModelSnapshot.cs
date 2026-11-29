@@ -65,6 +65,45 @@ namespace CumbucaSaas.Infrastructure.Migrations
                     b.ToTable("HistoricoAlteracoes", (string)null);
                 });
 
+            modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.AvisoAggregate.Aviso", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AutorUsuarioId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("ExpiraEm")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Mensagem")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("PublicadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Titulo")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AutorUsuarioId");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("Avisos", (string)null);
+                });
+
             modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.CalendarioAggregate.CalendarioRefeicao", b =>
                 {
                     b.Property<int>("Id")
@@ -75,6 +114,9 @@ namespace CumbucaSaas.Infrastructure.Migrations
 
                     b.Property<TimeOnly>("Abertura")
                         .HasColumnType("time without time zone");
+
+                    b.Property<int?>("CardapioId")
+                        .HasColumnType("integer");
 
                     b.Property<DateOnly>("Data")
                         .HasColumnType("date");
@@ -95,10 +137,45 @@ namespace CumbucaSaas.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CardapioId");
+
                     b.HasIndex("TenantId", "Data", "Turno")
                         .IsUnique();
 
                     b.ToTable("CalendarioRefeicoes", (string)null);
+                });
+
+            modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.CardapioAggregate.Cardapio", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CategoriaNutricional")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Turno")
+                        .HasColumnType("integer")
+                        .HasColumnName("TurnoId");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Turno", "Nome")
+                        .IsUnique();
+
+                    b.ToTable("Cardapios", (string)null);
                 });
 
             modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.ConsumoAggregate.RegistroConsumo", b =>
@@ -146,6 +223,37 @@ namespace CumbucaSaas.Infrastructure.Migrations
                     b.HasIndex("TenantId");
 
                     b.ToTable("RegistrosConsumo", (string)null);
+                });
+
+            modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.DiaSemFuncionamentoAggregate.DiaSemFuncionamento", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly>("Data")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("Turno")
+                        .HasColumnType("integer")
+                        .HasColumnName("TurnoId");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Data", "Turno")
+                        .IsUnique();
+
+                    b.ToTable("DiasSemFuncionamento", (string)null);
                 });
 
             modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.EstudanteAggregate.Estudante", b =>
@@ -276,6 +384,9 @@ namespace CumbucaSaas.Infrastructure.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("CalendarioRefeicaoId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("CategoriaFeedbackId")
                         .HasColumnType("integer");
 
@@ -299,13 +410,149 @@ namespace CumbucaSaas.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CategoriaFeedbackId");
+                    b.HasIndex("CalendarioRefeicaoId");
 
-                    b.HasIndex("EstudanteId");
+                    b.HasIndex("CategoriaFeedbackId");
 
                     b.HasIndex("TenantId");
 
+                    b.HasIndex("EstudanteId", "CalendarioRefeicaoId")
+                        .IsUnique()
+                        .HasFilter("\"CalendarioRefeicaoId\" IS NOT NULL");
+
                     b.ToTable("Feedbacks", (string)null);
+                });
+
+            modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.PratoAggregate.Alergeno", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Nome")
+                        .IsUnique();
+
+                    b.ToTable("Alergenos", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Nome = "Glúten"
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Nome = "Lactose"
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Nome = "Leite"
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Nome = "Ovo"
+                        },
+                        new
+                        {
+                            Id = 5,
+                            Nome = "Soja"
+                        },
+                        new
+                        {
+                            Id = 6,
+                            Nome = "Amendoim"
+                        },
+                        new
+                        {
+                            Id = 7,
+                            Nome = "Castanhas"
+                        },
+                        new
+                        {
+                            Id = 8,
+                            Nome = "Peixe"
+                        },
+                        new
+                        {
+                            Id = 9,
+                            Nome = "Crustáceos"
+                        });
+                });
+
+            modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.PratoAggregate.Prato", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Descricao")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Tipo")
+                        .HasColumnType("integer")
+                        .HasColumnName("TipoId");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Nome")
+                        .IsUnique();
+
+                    b.ToTable("Pratos", (string)null);
+                });
+
+            modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.ReservaAggregate.Reserva", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CalendarioRefeicaoId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CriadaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("EstudanteId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CalendarioRefeicaoId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("EstudanteId", "CalendarioRefeicaoId")
+                        .IsUnique();
+
+                    b.ToTable("Reservas", (string)null);
                 });
 
             modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.TenantAggregate.Tenant", b =>
@@ -439,44 +686,33 @@ namespace CumbucaSaas.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
-            modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.CalendarioAggregate.CalendarioRefeicao", b =>
+            modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.AvisoAggregate.Aviso", b =>
                 {
+                    b.HasOne("CumbucaSaas.Domain.Aggregates.UsuarioAggregate.Usuario", null)
+                        .WithMany()
+                        .HasForeignKey("AutorUsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("CumbucaSaas.Domain.Aggregates.TenantAggregate.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
 
-                    b.OwnsOne("CumbucaSaas.Domain.Aggregates.CalendarioAggregate.Cardapio", "Cardapio", b1 =>
-                        {
-                            b1.Property<int>("CalendarioRefeicaoId")
-                                .HasColumnType("integer");
+            modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.CalendarioAggregate.CalendarioRefeicao", b =>
+                {
+                    b.HasOne("CumbucaSaas.Domain.Aggregates.CardapioAggregate.Cardapio", null)
+                        .WithMany()
+                        .HasForeignKey("CardapioId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
-                            b1.Property<string>("CategoriaNutricional")
-                                .IsRequired()
-                                .HasMaxLength(60)
-                                .HasColumnType("character varying(60)");
-
-                            b1.Property<string>("Itens")
-                                .IsRequired()
-                                .HasMaxLength(1000)
-                                .HasColumnType("character varying(1000)");
-
-                            b1.Property<decimal>("PrecoIntegral")
-                                .HasPrecision(10, 2)
-                                .HasColumnType("numeric(10,2)");
-
-                            b1.Property<decimal>("PrecoSubsidiado")
-                                .HasPrecision(10, 2)
-                                .HasColumnType("numeric(10,2)");
-
-                            b1.HasKey("CalendarioRefeicaoId");
-
-                            b1.ToTable("Cardapios", (string)null);
-
-                            b1.WithOwner()
-                                .HasForeignKey("CalendarioRefeicaoId");
-                        });
+                    b.HasOne("CumbucaSaas.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.OwnsOne("CumbucaSaas.Domain.Aggregates.CalendarioAggregate.FechamentoCaixa", "FechamentoCaixa", b1 =>
                         {
@@ -519,11 +755,47 @@ namespace CumbucaSaas.Infrastructure.Migrations
                                 .HasForeignKey("CalendarioRefeicaoId");
                         });
 
-                    b.Navigation("Cardapio");
-
                     b.Navigation("FechamentoCaixa");
 
                     b.Navigation("Producao");
+                });
+
+            modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.CardapioAggregate.Cardapio", b =>
+                {
+                    b.HasOne("CumbucaSaas.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.OwnsMany("CumbucaSaas.Domain.Aggregates.CardapioAggregate.CardapioPrato", "Pratos", b1 =>
+                        {
+                            b1.Property<int>("CardapioId")
+                                .HasColumnType("integer");
+
+                            b1.Property<int>("PratoId")
+                                .HasColumnType("integer");
+
+                            b1.Property<int>("Ordem")
+                                .HasColumnType("integer");
+
+                            b1.HasKey("CardapioId", "PratoId");
+
+                            b1.HasIndex("PratoId");
+
+                            b1.ToTable("CardapiosPratos", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("CardapioId");
+
+                            b1.HasOne("CumbucaSaas.Domain.Aggregates.PratoAggregate.Prato", null)
+                                .WithMany()
+                                .HasForeignKey("PratoId")
+                                .OnDelete(DeleteBehavior.Restrict)
+                                .IsRequired();
+                        });
+
+                    b.Navigation("Pratos");
                 });
 
             modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.ConsumoAggregate.RegistroConsumo", b =>
@@ -539,6 +811,15 @@ namespace CumbucaSaas.Infrastructure.Migrations
                         .HasForeignKey("EstudanteId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("CumbucaSaas.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.DiaSemFuncionamentoAggregate.DiaSemFuncionamento", b =>
+                {
                     b.HasOne("CumbucaSaas.Domain.Aggregates.TenantAggregate.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
@@ -562,6 +843,11 @@ namespace CumbucaSaas.Infrastructure.Migrations
 
             modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.FeedbackAggregate.Feedback", b =>
                 {
+                    b.HasOne("CumbucaSaas.Domain.Aggregates.CalendarioAggregate.CalendarioRefeicao", null)
+                        .WithMany()
+                        .HasForeignKey("CalendarioRefeicaoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("CumbucaSaas.Domain.Aggregates.FeedbackAggregate.CategoriaFeedback", null)
                         .WithMany()
                         .HasForeignKey("CategoriaFeedbackId")
@@ -608,32 +894,135 @@ namespace CumbucaSaas.Infrastructure.Migrations
                                 .HasForeignKey("FeedbackId");
                         });
 
+                    b.OwnsMany("CumbucaSaas.Domain.Aggregates.FeedbackAggregate.RespostaFeedback", "Respostas", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("integer");
+
+                            NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b1.Property<int>("Id"));
+
+                            b1.Property<DateTime>("CriadaEm")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<int>("FeedbackId")
+                                .HasColumnType("integer");
+
+                            b1.Property<string>("Texto")
+                                .IsRequired()
+                                .HasMaxLength(1000)
+                                .HasColumnType("character varying(1000)");
+
+                            b1.Property<int>("UsuarioId")
+                                .HasColumnType("integer");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("FeedbackId");
+
+                            b1.HasIndex("UsuarioId");
+
+                            b1.ToTable("RespostasFeedback", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("FeedbackId");
+
+                            b1.HasOne("CumbucaSaas.Domain.Aggregates.UsuarioAggregate.Usuario", null)
+                                .WithMany()
+                                .HasForeignKey("UsuarioId")
+                                .OnDelete(DeleteBehavior.Restrict)
+                                .IsRequired();
+                        });
+
                     b.Navigation("Avaliacoes");
+
+                    b.Navigation("Respostas");
+                });
+
+            modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.PratoAggregate.Prato", b =>
+                {
+                    b.HasOne("CumbucaSaas.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.OwnsMany("CumbucaSaas.Domain.Aggregates.PratoAggregate.PratoAlergeno", "Alergenos", b1 =>
+                        {
+                            b1.Property<int>("PratoId")
+                                .HasColumnType("integer");
+
+                            b1.Property<int>("AlergenoId")
+                                .HasColumnType("integer");
+
+                            b1.HasKey("PratoId", "AlergenoId");
+
+                            b1.HasIndex("AlergenoId");
+
+                            b1.ToTable("PratosAlergenos", (string)null);
+
+                            b1.HasOne("CumbucaSaas.Domain.Aggregates.PratoAggregate.Alergeno", null)
+                                .WithMany()
+                                .HasForeignKey("AlergenoId")
+                                .OnDelete(DeleteBehavior.Restrict)
+                                .IsRequired();
+
+                            b1.WithOwner()
+                                .HasForeignKey("PratoId");
+                        });
+
+                    b.Navigation("Alergenos");
+                });
+
+            modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.ReservaAggregate.Reserva", b =>
+                {
+                    b.HasOne("CumbucaSaas.Domain.Aggregates.CalendarioAggregate.CalendarioRefeicao", null)
+                        .WithMany()
+                        .HasForeignKey("CalendarioRefeicaoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CumbucaSaas.Domain.Aggregates.EstudanteAggregate.Estudante", null)
+                        .WithMany()
+                        .HasForeignKey("EstudanteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CumbucaSaas.Domain.Aggregates.TenantAggregate.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.TenantAggregate.Tenant", b =>
                 {
-                    b.OwnsMany("CumbucaSaas.Domain.Aggregates.TenantAggregate.HorarioFuncionamento", "Horarios", b1 =>
+                    b.OwnsOne("CumbucaSaas.Domain.Aggregates.TenantAggregate.TurnoRestaurante", "Almoco", b1 =>
                         {
                             b1.Property<int>("TenantId")
                                 .HasColumnType("integer");
 
-                            b1.Property<int>("DiaSemana")
-                                .HasColumnType("integer");
-
-                            b1.Property<int>("Turno")
-                                .HasColumnType("integer")
-                                .HasColumnName("TurnoId");
-
                             b1.Property<TimeOnly>("Abertura")
-                                .HasColumnType("time without time zone");
+                                .HasColumnType("time without time zone")
+                                .HasColumnName("AlmocoAbertura");
 
                             b1.Property<TimeOnly>("Fechamento")
-                                .HasColumnType("time without time zone");
+                                .HasColumnType("time without time zone")
+                                .HasColumnName("AlmocoFechamento");
 
-                            b1.HasKey("TenantId", "DiaSemana", "Turno");
+                            b1.Property<decimal?>("PrecoAluno")
+                                .HasPrecision(10, 2)
+                                .HasColumnType("numeric(10,2)")
+                                .HasColumnName("AlmocoPrecoAluno");
 
-                            b1.ToTable("HorariosFuncionamento", (string)null);
+                            b1.Property<decimal?>("PrecoVisitante")
+                                .HasPrecision(10, 2)
+                                .HasColumnType("numeric(10,2)")
+                                .HasColumnName("AlmocoPrecoVisitante");
+
+                            b1.HasKey("TenantId");
+
+                            b1.ToTable("Tenants");
 
                             b1.WithOwner()
                                 .HasForeignKey("TenantId");
@@ -642,86 +1031,55 @@ namespace CumbucaSaas.Infrastructure.Migrations
                                 new
                                 {
                                     TenantId = 1,
-                                    DiaSemana = 1,
-                                    Turno = 1,
                                     Abertura = new TimeOnly(11, 0, 0),
                                     Fechamento = new TimeOnly(13, 30, 0)
-                                },
+                                });
+                        });
+
+                    b.OwnsOne("CumbucaSaas.Domain.Aggregates.TenantAggregate.TurnoRestaurante", "Janta", b1 =>
+                        {
+                            b1.Property<int>("TenantId")
+                                .HasColumnType("integer");
+
+                            b1.Property<TimeOnly>("Abertura")
+                                .HasColumnType("time without time zone")
+                                .HasColumnName("JantaAbertura");
+
+                            b1.Property<TimeOnly>("Fechamento")
+                                .HasColumnType("time without time zone")
+                                .HasColumnName("JantaFechamento");
+
+                            b1.Property<decimal?>("PrecoAluno")
+                                .HasPrecision(10, 2)
+                                .HasColumnType("numeric(10,2)")
+                                .HasColumnName("JantaPrecoAluno");
+
+                            b1.Property<decimal?>("PrecoVisitante")
+                                .HasPrecision(10, 2)
+                                .HasColumnType("numeric(10,2)")
+                                .HasColumnName("JantaPrecoVisitante");
+
+                            b1.HasKey("TenantId");
+
+                            b1.ToTable("Tenants");
+
+                            b1.WithOwner()
+                                .HasForeignKey("TenantId");
+
+                            b1.HasData(
                                 new
                                 {
                                     TenantId = 1,
-                                    DiaSemana = 1,
-                                    Turno = 2,
-                                    Abertura = new TimeOnly(17, 0, 0),
-                                    Fechamento = new TimeOnly(19, 0, 0)
-                                },
-                                new
-                                {
-                                    TenantId = 1,
-                                    DiaSemana = 2,
-                                    Turno = 1,
-                                    Abertura = new TimeOnly(11, 0, 0),
-                                    Fechamento = new TimeOnly(13, 30, 0)
-                                },
-                                new
-                                {
-                                    TenantId = 1,
-                                    DiaSemana = 2,
-                                    Turno = 2,
-                                    Abertura = new TimeOnly(17, 0, 0),
-                                    Fechamento = new TimeOnly(19, 0, 0)
-                                },
-                                new
-                                {
-                                    TenantId = 1,
-                                    DiaSemana = 3,
-                                    Turno = 1,
-                                    Abertura = new TimeOnly(11, 0, 0),
-                                    Fechamento = new TimeOnly(13, 30, 0)
-                                },
-                                new
-                                {
-                                    TenantId = 1,
-                                    DiaSemana = 3,
-                                    Turno = 2,
-                                    Abertura = new TimeOnly(17, 0, 0),
-                                    Fechamento = new TimeOnly(19, 0, 0)
-                                },
-                                new
-                                {
-                                    TenantId = 1,
-                                    DiaSemana = 4,
-                                    Turno = 1,
-                                    Abertura = new TimeOnly(11, 0, 0),
-                                    Fechamento = new TimeOnly(13, 30, 0)
-                                },
-                                new
-                                {
-                                    TenantId = 1,
-                                    DiaSemana = 4,
-                                    Turno = 2,
-                                    Abertura = new TimeOnly(17, 0, 0),
-                                    Fechamento = new TimeOnly(19, 0, 0)
-                                },
-                                new
-                                {
-                                    TenantId = 1,
-                                    DiaSemana = 5,
-                                    Turno = 1,
-                                    Abertura = new TimeOnly(11, 0, 0),
-                                    Fechamento = new TimeOnly(13, 30, 0)
-                                },
-                                new
-                                {
-                                    TenantId = 1,
-                                    DiaSemana = 5,
-                                    Turno = 2,
                                     Abertura = new TimeOnly(17, 0, 0),
                                     Fechamento = new TimeOnly(19, 0, 0)
                                 });
                         });
 
-                    b.Navigation("Horarios");
+                    b.Navigation("Almoco")
+                        .IsRequired();
+
+                    b.Navigation("Janta")
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CumbucaSaas.Domain.Aggregates.UsuarioAggregate.Usuario", b =>

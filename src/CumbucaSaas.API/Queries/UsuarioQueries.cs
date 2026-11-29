@@ -20,7 +20,9 @@ public sealed record UsuarioLogadoViewModel(
     string? Perfil,
     bool CadastroCompleto,
     string? Tenant,
-    string? MotivoSemAcesso);
+    string? MotivoSemAcesso,
+    string? Matricula = null,
+    string? Curso = null);
 
 public interface IUsuarioQueries
 {
@@ -34,10 +36,13 @@ public sealed class UsuarioQueries(string connectionString, ITenantAtual tenantA
     {
         const string sql = """
             SELECT u."Id", u."Email", u."Nome", u."DataNascimento", u."PerfilId", u."CadastroConcluidoEm",
-                   t."Nome" AS "Tenant"
+                   t."Nome" AS "Tenant", e."Matricula", e."Curso"
             FROM "Usuarios" u
             JOIN "Tenants" t ON t."Id" = u."TenantId"
+            LEFT JOIN "Estudantes" e
+                   ON e."TenantId" = u."TenantId" AND (e."UsuarioId" = u."Id" OR e."Email" = u."Email")
             WHERE u."Id" = @id AND u."TenantId" = @tenantId
+            LIMIT 1
             """;
 
         await using var conexao = new NpgsqlConnection(connectionString);
@@ -54,7 +59,9 @@ public sealed class UsuarioQueries(string connectionString, ITenantAtual tenantA
                 Enumeration.FromValue<Perfil>(linha.PerfilId).Name,
                 linha.CadastroConcluidoEm is not null,
                 linha.Tenant,
-                null);
+                null,
+                linha.Matricula,
+                linha.Curso);
     }
 
     /// <summary>Formato bruto do Npgsql: date chega como DateTime.</summary>
@@ -67,5 +74,7 @@ public sealed class UsuarioQueries(string connectionString, ITenantAtual tenantA
         public int PerfilId { get; init; }
         public DateTime? CadastroConcluidoEm { get; init; }
         public string Tenant { get; init; } = "";
+        public string? Matricula { get; init; }
+        public string? Curso { get; init; }
     }
 }

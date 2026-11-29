@@ -82,16 +82,18 @@ public sealed class DashboardQueries(string connectionString, ITenantAtual tenan
             cancellationToken: cancellationToken));
 
         // Mesma leitura do FeedbackQueries (com o nome da categoria), em ordem cronológica.
-        var feedbacks = await conexao.QueryAsync<FeedbackQueries.LinhaFeedback>(new CommandDefinition(
+        var feedbacks = (await conexao.QueryAsync<FeedbackQueries.LinhaFeedback>(new CommandDefinition(
             FeedbackQueries.SqlBase
                 + "\n" + Filtro("f", inicio, fim)
                 + "\nORDER BY f.\"Data\", f.\"Id\"",
             parametros,
-            cancellationToken: cancellationToken));
+            cancellationToken: cancellationToken))).ToList();
+        var respostas = await FeedbackQueries.RespostasAsync(
+            conexao, feedbacks.Select(f => f.Id).Distinct().ToArray(), cancellationToken);
 
         return new DashboardViewModel(
             registros.Select(MapearRegistro).ToList(),
-            FeedbackQueries.Agrupar(feedbacks));
+            FeedbackQueries.Agrupar(feedbacks, respostas));
     }
 
     /// <summary>Tenant da requisição e período opcional sobre a coluna "Data" da tabela <paramref name="alias"/>.</summary>

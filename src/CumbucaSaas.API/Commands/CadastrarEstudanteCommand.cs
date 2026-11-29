@@ -1,4 +1,5 @@
 using CumbucaSaas.Domain.Aggregates.EstudanteAggregate;
+using CumbucaSaas.Domain.Aggregates.UsuarioAggregate;
 using CumbucaSaas.Domain.SeedWork;
 using FluentResults;
 using FluentValidation;
@@ -26,8 +27,8 @@ public sealed class CadastrarEstudanteCommandValidator : AbstractValidator<Cadas
             .NotEmpty()
             .MaximumLength(Estudante.EmailTamanhoMaximo)
             .EmailAddress()
-            .Must(email => Estudante.NormalizarEmail(email).EndsWith(Estudante.DominioInstitucional, StringComparison.Ordinal))
-            .WithMessage($"O e-mail do estudante deve terminar em {Estudante.DominioInstitucional}.");
+            .Must(email => Perfil.EmailInstitucional(email))
+            .WithMessage($"O e-mail do estudante deve ser do domínio {Estudante.DominioInstitucional}.");
 
         RuleFor(c => c.TipoSubsidio)
             .NotEmpty()
@@ -43,7 +44,7 @@ public sealed class CadastrarEstudanteCommandHandler(IEstudanteRepository estuda
     public async Task<Result<int>> Handle(CadastrarEstudanteCommand command, CancellationToken cancellationToken)
     {
         var matricula = command.Matricula.Trim();
-        if (await estudantes.ExisteMatriculaAsync(matricula, cancellationToken))
+        if (await estudantes.ExisteMatriculaAsync(matricula, cancellationToken: cancellationToken))
         {
             return Result.Fail<int>(new ConflitoError($"Já existe estudante com a matrícula {matricula}."));
         }

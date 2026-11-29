@@ -3,12 +3,17 @@ using CumbucaSaas.Domain.SeedWork;
 
 namespace CumbucaSaas.Domain.Aggregates.FeedbackAggregate;
 
-/// <summary>Feedback de um estudante, com uma avaliação (1 a 5) para cada categoria.</summary>
+/// <summary>
+/// Feedback de um estudante: sobre uma refeição servida (dia + turno do calendário, e por ela
+/// o cardápio), com uma avaliação (1 a 5) para cada categoria, ou **geral** sobre o RU (sem
+/// refeição e sem notas, só o assunto e o comentário).
+/// </summary>
 public class Feedback : AggregateRoot, IPertenceAoTenant
 {
     public const int ComentarioTamanhoMaximo = 2000;
 
     private readonly List<Avaliacao> _avaliacoes = [];
+    private readonly List<RespostaFeedback> _respostas = [];
 
     // Usado pelo EF Core.
     private Feedback()
@@ -17,9 +22,10 @@ public class Feedback : AggregateRoot, IPertenceAoTenant
         Status = null!;
     }
 
-    private Feedback(int estudanteId, DateOnly data, int categoriaFeedbackId, string comentario)
+    private Feedback(int estudanteId, int? calendarioRefeicaoId, DateOnly data, int categoriaFeedbackId, string comentario)
     {
         EstudanteId = estudanteId;
+        CalendarioRefeicaoId = calendarioRefeicaoId;
         Data = data;
         CategoriaFeedbackId = categoriaFeedbackId;
         Comentario = comentario;
@@ -31,6 +37,10 @@ public class Feedback : AggregateRoot, IPertenceAoTenant
 
     public int EstudanteId { get; private set; }
 
+    /// <summary>Refeição avaliada. Nula no feedback geral (e nos de antes dos cardápios).</summary>
+    public int? CalendarioRefeicaoId { get; private set; }
+
+    /// <summary>Dia em que o feedback foi enviado (a data da refeição é a do calendário).</summary>
     public DateOnly Data { get; private set; }
 
     /// <summary>Assunto do feedback (tabela CategoriasFeedback).</summary>
@@ -40,7 +50,13 @@ public class Feedback : AggregateRoot, IPertenceAoTenant
 
     public StatusFeedback Status { get; private set; }
 
+    /// <summary>Feedback geral sobre o RU, sem refeição.</summary>
+    public bool Geral => CalendarioRefeicaoId is null;
+
     public IReadOnlyCollection<Avaliacao> Avaliacoes => _avaliacoes.AsReadOnly();
+
+    /// <summary>Respostas da equipe, da mais antiga para a mais nova.</summary>
+    public IReadOnlyCollection<RespostaFeedback> Respostas => _respostas.AsReadOnly();
 
     /// <summary>
     /// Estudante envia o feedback com nota para todas as categorias de avaliação: o
@@ -48,6 +64,7 @@ public class Feedback : AggregateRoot, IPertenceAoTenant
     /// </summary>
     public static Feedback Enviar(
         int estudanteId,
+        int calendarioRefeicaoId,
         DateOnly data,
         int categoriaFeedbackId,
         string comentario,
@@ -64,13 +81,27 @@ public class Feedback : AggregateRoot, IPertenceAoTenant
             throw new DomainException($"Faltam notas para: {string.Join(", ", faltando)}.");
         }
 
-        var feedback = new Feedback(estudanteId, data, categoriaFeedbackId, comentario.Trim());
+        var feedback = new Feedback(estudanteId, calendarioRefeicaoId, data, categoriaFeedbackId, comentario.Trim());
         foreach (var (categoria, nota) in notas)
         {
             feedback.Avaliar(categoria, nota);
         }
 
         return feedback;
+    }
+
+    /// <summary>
+    /// Feedback geral sobre o RU (estrutura, atendimento, sugestões...): sem refeição e sem
+    /// notas, então não entra nas médias de avaliação do dashboard.
+    /// </summary>
+    public static Feedback EnviarGeral(int estudanteId, DateOnly data, int categoriaFeedbackId, string comentario)
+    {
+        if (string.IsNullOrWhiteSpace(comentario))
+        {
+            throw new DomainException("Escreva o comentário do feedback.");
+        }
+
+        return new Feedback(estudanteId, calendarioRefeicaoId: null, data, categoriaFeedbackId, comentario.Trim());
     }
 
     private void Avaliar(CategoriaAvaliacao categoria, int nota)
@@ -81,6 +112,23 @@ public class Feedback : AggregateRoot, IPertenceAoTenant
         }
 
         _avaliacoes.Add(new Avaliacao(categoria, nota));
+    }
+
+    /// <summary>
+    /// Um funcionário responde ao estudante. Feedback ainda "novo" passa a "em_analise"
+    /// (alguém da equipe já olhou); os outros status ficam como estão.
+    /// </summary>
+    public RespostaFeedback Responder(int usuarioId, string texto, DateTime agoraUtc)
+    {
+        var resposta = new RespostaFeedback(usuarioId, texto, agoraUtc);
+        _respostas.Add(resposta);
+
+        if (Status == StatusFeedback.Novo)
+        {
+            AlterarStatus(StatusFeedback.EmAnalise);
+        }
+
+        return resposta;
     }
 
     public void AlterarStatus(StatusFeedback novoStatus)

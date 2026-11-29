@@ -1,9 +1,14 @@
 using System.Text.Json;
 using CumbucaSaas.Domain.Aggregates.AuditoriaAggregate;
+using CumbucaSaas.Domain.Aggregates.AvisoAggregate;
 using CumbucaSaas.Domain.Aggregates.CalendarioAggregate;
+using CumbucaSaas.Domain.Aggregates.CardapioAggregate;
 using CumbucaSaas.Domain.Aggregates.ConsumoAggregate;
+using CumbucaSaas.Domain.Aggregates.DiaSemFuncionamentoAggregate;
 using CumbucaSaas.Domain.Aggregates.EstudanteAggregate;
 using CumbucaSaas.Domain.Aggregates.FeedbackAggregate;
+using CumbucaSaas.Domain.Aggregates.PratoAggregate;
+using CumbucaSaas.Domain.Aggregates.ReservaAggregate;
 using CumbucaSaas.Domain.Aggregates.TenantAggregate;
 using CumbucaSaas.Domain.Aggregates.UsuarioAggregate;
 using CumbucaSaas.Domain.SeedWork;
@@ -29,6 +34,18 @@ public class CumbucaDbContext(
 
     public DbSet<CalendarioRefeicao> CalendarioRefeicoes => Set<CalendarioRefeicao>();
 
+    public DbSet<Cardapio> Cardapios => Set<Cardapio>();
+
+    public DbSet<Prato> Pratos => Set<Prato>();
+
+    public DbSet<Alergeno> Alergenos => Set<Alergeno>();
+
+    public DbSet<Reserva> Reservas => Set<Reserva>();
+
+    public DbSet<DiaSemFuncionamento> DiasSemFuncionamento => Set<DiaSemFuncionamento>();
+
+    public DbSet<Aviso> Avisos => Set<Aviso>();
+
     public DbSet<Estudante> Estudantes => Set<Estudante>();
 
     public DbSet<RegistroConsumo> RegistrosConsumo => Set<RegistroConsumo>();
@@ -49,6 +66,12 @@ public class CumbucaDbContext(
         modelBuilder.ApplyConfiguration(new TenantEntityTypeConfiguration());
         modelBuilder.ApplyConfiguration(new FeedbackEntityTypeConfiguration());
         modelBuilder.ApplyConfiguration(new CategoriaFeedbackEntityTypeConfiguration());
+        modelBuilder.ApplyConfiguration(new CardapioEntityTypeConfiguration());
+        modelBuilder.ApplyConfiguration(new PratoEntityTypeConfiguration());
+        modelBuilder.ApplyConfiguration(new AlergenoEntityTypeConfiguration());
+        modelBuilder.ApplyConfiguration(new ReservaEntityTypeConfiguration());
+        modelBuilder.ApplyConfiguration(new DiaSemFuncionamentoEntityTypeConfiguration());
+        modelBuilder.ApplyConfiguration(new AvisoEntityTypeConfiguration());
         modelBuilder.ApplyConfiguration(new CalendarioRefeicaoEntityTypeConfiguration());
         modelBuilder.ApplyConfiguration(new EstudanteEntityTypeConfiguration());
         modelBuilder.ApplyConfiguration(new RegistroConsumoEntityTypeConfiguration());
@@ -59,6 +82,11 @@ public class CumbucaDbContext(
         // preciso olhar todos (achar o usuário pelo login, e-mail único), o repositório
         // usa IgnoreQueryFilters().
         modelBuilder.Entity<CalendarioRefeicao>().HasQueryFilter(e => e.TenantId == TenantIdAtual);
+        modelBuilder.Entity<Cardapio>().HasQueryFilter(e => e.TenantId == TenantIdAtual);
+        modelBuilder.Entity<Prato>().HasQueryFilter(e => e.TenantId == TenantIdAtual);
+        modelBuilder.Entity<Reserva>().HasQueryFilter(e => e.TenantId == TenantIdAtual);
+        modelBuilder.Entity<DiaSemFuncionamento>().HasQueryFilter(e => e.TenantId == TenantIdAtual);
+        modelBuilder.Entity<Aviso>().HasQueryFilter(e => e.TenantId == TenantIdAtual);
         modelBuilder.Entity<Estudante>().HasQueryFilter(e => e.TenantId == TenantIdAtual);
         modelBuilder.Entity<RegistroConsumo>().HasQueryFilter(e => e.TenantId == TenantIdAtual);
         modelBuilder.Entity<Feedback>().HasQueryFilter(e => e.TenantId == TenantIdAtual);
@@ -145,7 +173,7 @@ public class CumbucaDbContext(
     }
 
     /// <summary>
-    /// Tenant da linha alterada; para as partes owned (cardápio, produção, avaliações...),
+    /// Tenant da linha alterada; para as partes owned (pratos do cardápio, alergênicos, produção, avaliações...),
     /// que não têm a coluna, vale o tenant da requisição.
     /// </summary>
     private int TenantDaAlteracao(EntityEntry entrada) =>

@@ -1,7 +1,12 @@
+using CumbucaSaas.Domain.Aggregates.AvisoAggregate;
 using CumbucaSaas.Domain.Aggregates.CalendarioAggregate;
+using CumbucaSaas.Domain.Aggregates.CardapioAggregate;
 using CumbucaSaas.Domain.Aggregates.ConsumoAggregate;
+using CumbucaSaas.Domain.Aggregates.DiaSemFuncionamentoAggregate;
 using CumbucaSaas.Domain.Aggregates.EstudanteAggregate;
 using CumbucaSaas.Domain.Aggregates.FeedbackAggregate;
+using CumbucaSaas.Domain.Aggregates.PratoAggregate;
+using CumbucaSaas.Domain.Aggregates.ReservaAggregate;
 using CumbucaSaas.Domain.Aggregates.TenantAggregate;
 using CumbucaSaas.Domain.Aggregates.UsuarioAggregate;
 using CumbucaSaas.Infrastructure.Repositories;
@@ -23,6 +28,11 @@ public static class DependencyInjection
         services.AddDbContext<CumbucaDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<IFeedbackRepository, FeedbackRepository>();
         services.AddScoped<ICalendarioRefeicaoRepository, CalendarioRefeicaoRepository>();
+        services.AddScoped<ICardapioRepository, CardapioRepository>();
+        services.AddScoped<IPratoRepository, PratoRepository>();
+        services.AddScoped<IReservaRepository, ReservaRepository>();
+        services.AddScoped<IDiaSemFuncionamentoRepository, DiaSemFuncionamentoRepository>();
+        services.AddScoped<IAvisoRepository, AvisoRepository>();
         services.AddScoped<IEstudanteRepository, EstudanteRepository>();
         services.AddScoped<IRegistroConsumoRepository, RegistroConsumoRepository>();
         services.AddScoped<IUsuarioRepository, UsuarioRepository>();

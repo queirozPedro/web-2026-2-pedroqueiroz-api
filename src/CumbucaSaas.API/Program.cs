@@ -7,6 +7,7 @@ using Amazon.Lambda.AspNetCoreServer.Hosting;
 using CumbucaSaas.API.Autenticacao;
 using CumbucaSaas.API.Behaviors;
 using CumbucaSaas.API.Commands;
+using CumbucaSaas.API.Observabilidade;
 using CumbucaSaas.API.PerfilUsuario;
 using CumbucaSaas.API.Queries;
 using CumbucaSaas.API.TempoReal;
@@ -21,6 +22,10 @@ using Microsoft.OpenApi.Models;
 const string CorsFront = "front";
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Logs: texto de uma linha no Visual Studio, JSON por linha na Lambda (CloudWatch). Níveis no
+// appsettings; eventos, campos e consultas prontas em docs/LOGS.md.
+builder.ConfigurarLogs();
 
 // Connection string do RDS em dev (Manage User Secrets). Registro explícito porque,
 // quando o EF executa a API (Add-Migration / Update-Database), o carregamento
@@ -72,6 +77,9 @@ builder.Services
             NameClaimType = "email",
             RoleClaimType = ClaimTypes.Role
         };
+
+        // Token recusado ou vencido e 403 vão para o log com o motivo.
+        options.Events = ObservabilidadeExtensions.EventosJwt();
     });
 
 builder.Services.AddAuthorization(options =>
@@ -118,17 +126,32 @@ builder.Services.AddScoped<IPerfilQueries, PerfilQueries>();
 
 builder.Services.AddInfrastructure(builder.Configuration);
 
-// Commands: MediatR + validação no pipeline.
+// Commands: MediatR com log (por fora, mede tudo e registra recusas) e validação no pipeline.
 builder.Services.AddMediatR(cfg =>
 {
     cfg.RegisterServicesFromAssemblyContaining<Program>();
+    cfg.AddOpenBehavior(typeof(LogBehavior<,>));
     cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
 });
 builder.Services.AddScoped<IValidator<AtualizarStatusFeedbackCommand>, AtualizarStatusFeedbackCommandValidator>();
-builder.Services.AddScoped<IValidator<CriarCalendarioRefeicaoCommand>, CriarCalendarioRefeicaoCommandValidator>();
 builder.Services.AddScoped<IValidator<AtualizarCalendarioRefeicaoCommand>, AtualizarCalendarioRefeicaoCommandValidator>();
-builder.Services.AddScoped<IValidator<RemoverCalendarioRefeicaoCommand>, RemoverCalendarioRefeicaoCommandValidator>();
-builder.Services.AddScoped<IValidator<DefinirCardapioCommand>, DefinirCardapioCommandValidator>();
+builder.Services.AddScoped<IValidator<CriarCardapioCommand>, CriarCardapioCommandValidator>();
+builder.Services.AddScoped<IValidator<AtualizarCardapioCommand>, AtualizarCardapioCommandValidator>();
+builder.Services.AddScoped<IValidator<RemoverCardapioCommand>, RemoverCardapioCommandValidator>();
+builder.Services.AddScoped<IValidator<AtribuirCardapioCommand>, AtribuirCardapioCommandValidator>();
+builder.Services.AddScoped<IValidator<AtribuirCardapioPeriodoCommand>, AtribuirCardapioPeriodoCommandValidator>();
+builder.Services.AddScoped<IValidator<TirarCardapioCommand>, TirarCardapioCommandValidator>();
+builder.Services.AddScoped<IValidator<CriarPratoCommand>, CriarPratoCommandValidator>();
+builder.Services.AddScoped<IValidator<AtualizarPratoCommand>, AtualizarPratoCommandValidator>();
+builder.Services.AddScoped<IValidator<RemoverPratoCommand>, RemoverPratoCommandValidator>();
+builder.Services.AddScoped<IValidator<ReservarRefeicaoCommand>, ReservarRefeicaoCommandValidator>();
+builder.Services.AddScoped<IValidator<CancelarReservaCommand>, CancelarReservaCommandValidator>();
+builder.Services.AddScoped<IValidator<FecharDiaCommand>, FecharDiaCommandValidator>();
+builder.Services.AddScoped<IValidator<ReabrirDiaCommand>, ReabrirDiaCommandValidator>();
+builder.Services.AddScoped<IValidator<CriarAvisoCommand>, CriarAvisoCommandValidator>();
+builder.Services.AddScoped<IValidator<AtualizarAvisoCommand>, AtualizarAvisoCommandValidator>();
+builder.Services.AddScoped<IValidator<RemoverAvisoCommand>, RemoverAvisoCommandValidator>();
+builder.Services.AddScoped<IValidator<ResponderFeedbackCommand>, ResponderFeedbackCommandValidator>();
 builder.Services.AddScoped<IValidator<RegistrarProducaoCommand>, RegistrarProducaoCommandValidator>();
 builder.Services.AddScoped<IValidator<FecharCaixaCommand>, FecharCaixaCommandValidator>();
 builder.Services.AddScoped<IValidator<CadastrarEstudanteCommand>, CadastrarEstudanteCommandValidator>();
@@ -146,6 +169,10 @@ builder.Services.AddScoped<IValidator<AlterarFotoRestauranteCommand>, AlterarFot
 var connectionString = builder.Configuration.GetConnectionString(DependencyInjection.ConnectionStringName)!;
 builder.Services.AddScoped<IFeedbackQueries>(sp => new FeedbackQueries(connectionString, sp.GetRequiredService<ITenantAtual>()));
 builder.Services.AddScoped<ICalendarioQueries>(sp => new CalendarioQueries(connectionString, sp.GetRequiredService<ITenantAtual>()));
+builder.Services.AddScoped<ICardapioQueries>(sp => new CardapioQueries(connectionString, sp.GetRequiredService<ITenantAtual>()));
+builder.Services.AddScoped<IPratoQueries>(sp => new PratoQueries(connectionString, sp.GetRequiredService<ITenantAtual>()));
+builder.Services.AddScoped<IDiaSemFuncionamentoQueries>(sp => new DiaSemFuncionamentoQueries(connectionString, sp.GetRequiredService<ITenantAtual>()));
+builder.Services.AddScoped<IAvisoQueries>(sp => new AvisoQueries(connectionString, sp.GetRequiredService<ITenantAtual>()));
 builder.Services.AddScoped<IEstudanteQueries>(sp => new EstudanteQueries(connectionString, sp.GetRequiredService<ITenantAtual>()));
 builder.Services.AddScoped<IConsumoQueries>(sp => new ConsumoQueries(connectionString, sp.GetRequiredService<ITenantAtual>()));
 builder.Services.AddScoped<IDashboardQueries>(sp => new DashboardQueries(connectionString, sp.GetRequiredService<ITenantAtual>()));
@@ -160,11 +187,18 @@ builder.Services.AddScoped<IRestauranteQueries>(sp => new RestauranteQueries(
 builder.Services.Configure<TempoRealOptions>(builder.Configuration.GetSection(TempoRealOptions.Secao));
 builder.Services.AddSingleton<INotificadorTempoReal, NotificadorWebSocket>();
 
+// GET /api/saude: a API alcança o banco? (sem login)
+builder.Services.AdicionarSaude();
+
 var origens = builder.Configuration.GetSection("Cors:Origens").Get<string[]>() ?? [];
 builder.Services.AddCors(options =>
     options.AddPolicy(CorsFront, policy => policy.WithOrigins(origens).AllowAnyHeader().AllowAnyMethod()));
 
 var app = builder.Build();
+
+// Primeiro do pipeline: id de correlação, uma linha de log por requisição e tratamento das
+// exceções que escaparem (400 para regra de domínio, 500 com o id de correlação no corpo).
+app.UseMiddleware<RegistroRequisicoesMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
@@ -174,7 +208,12 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors(CorsFront);
 app.UseAuthentication();
+// Depois da autenticação: UsuarioId, Perfil e TenantId entram no escopo de todos os logs.
+app.UseMiddleware<EscopoUsuarioMiddleware>();
 app.UseAuthorization();
 app.MapControllers();
+app.MapHealthChecks(ObservabilidadeExtensions.RotaSaude).AllowAnonymous();
+
+app.RegistrarInicio();
 
 app.Run();

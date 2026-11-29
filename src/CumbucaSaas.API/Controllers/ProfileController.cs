@@ -42,11 +42,19 @@ public sealed class ProfileController(IMediator mediator, IPerfilQueries queries
 
         /// <summary>Opcional: JPG, PNG ou WebP de até 2 MB.</summary>
         public IFormFile? Foto { get; set; }
+
+        /// <summary>Só estudante (obrigatória para ele): até 20 caracteres.</summary>
+        public string? Matricula { get; set; }
+
+        /// <summary>Só estudante (obrigatório para ele): até 100 caracteres.</summary>
+        public string? Curso { get; set; }
     }
 
     /// <summary>
     /// Altera nome, data de nascimento e (opcionalmente) a foto de perfil, que vai para o
-    /// S3. Os dados ficam no DynamoDB. Devolve o perfil atualizado.
+    /// S3. Os dados ficam no DynamoDB. O estudante manda também matrícula e curso, que criam
+    /// ou atualizam o cadastro dele no RU (409 se a matrícula for de outro). Devolve o perfil
+    /// atualizado.
     /// </summary>
     [HttpPut]
     [Consumes("multipart/form-data")]
@@ -64,7 +72,9 @@ public sealed class ProfileController(IMediator mediator, IPerfilQueries queries
             : new FotoEnviada(conteudo!, request.Foto.ContentType, request.Foto.Length);
 
         var resultado = await mediator.Send(
-            new AtualizarPerfilCommand(User.FindFirst("sub")?.Value ?? "", request.Nome, request.DataNascimento, foto),
+            new AtualizarPerfilCommand(
+                User.FindFirst("sub")?.Value ?? "", request.Nome, request.DataNascimento, foto,
+                request.Matricula, request.Curso),
             cancellationToken);
 
         if (resultado.IsFailed)

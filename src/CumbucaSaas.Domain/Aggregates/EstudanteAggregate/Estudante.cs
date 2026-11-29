@@ -1,15 +1,18 @@
+using CumbucaSaas.Domain.Aggregates.UsuarioAggregate;
 using CumbucaSaas.Domain.SeedWork;
 
 namespace CumbucaSaas.Domain.Aggregates.EstudanteAggregate;
 
 /// <summary>
 /// Estudante da UFERSA que consome no RU e envia feedbacks. Nome e e-mail ficam aqui
-/// porque o cadastro vem antes do primeiro login; na fase de autenticação, o Usuario
-/// criado no login é ligado ao Estudante pelo e-mail institucional.
+/// porque o cadastro pode vir antes do primeiro login (funcionário, pela API); na
+/// autenticação, o Usuario criado no login é ligado ao Estudante pelo e-mail institucional.
+/// O próprio estudante também cria o cadastro ao informar matrícula e curso no perfil.
 /// </summary>
 public class Estudante : AggregateRoot, IPertenceAoTenant
 {
-    public const string DominioInstitucional = "@alunos.ufersa.edu.br";
+    /// <summary>Para mensagens: o e-mail vale com o mesmo domínio do login (ufersa.edu.br e subdomínios).</summary>
+    public const string DominioInstitucional = Perfil.DominioInstitucional;
     public const int NomeTamanhoMaximo = 150;
     public const int EmailTamanhoMaximo = 150;
     public const int MatriculaTamanhoMaximo = 20;
@@ -34,9 +37,9 @@ public class Estudante : AggregateRoot, IPertenceAoTenant
         }
 
         Email = NormalizarEmail(email);
-        if (!Email.EndsWith(DominioInstitucional, StringComparison.Ordinal))
+        if (!Perfil.EmailInstitucional(Email))
         {
-            throw new DomainException($"O e-mail do estudante deve terminar em {DominioInstitucional}.");
+            throw new DomainException($"O e-mail do estudante deve ser do domínio {DominioInstitucional}.");
         }
 
         Nome = nome.Trim();
@@ -69,6 +72,19 @@ public class Estudante : AggregateRoot, IPertenceAoTenant
     public bool EstaAtivo => Vinculo.Id == Vinculo.Ativo.Id;
 
     public void AlterarVinculo(Vinculo vinculo) => Vinculo = vinculo;
+
+    /// <summary>O estudante corrige matrícula e curso no perfil (o nome segue o do login).</summary>
+    public void AtualizarDadosAcademicos(string nome, string matricula, string curso)
+    {
+        if (string.IsNullOrWhiteSpace(nome) || string.IsNullOrWhiteSpace(matricula) || string.IsNullOrWhiteSpace(curso))
+        {
+            throw new DomainException("Nome, matrícula e curso são obrigatórios.");
+        }
+
+        Nome = nome.Trim();
+        Matricula = matricula.Trim();
+        Curso = curso.Trim();
+    }
 
     /// <summary>Liga o cadastro ao usuário que fez login com o mesmo e-mail institucional.</summary>
     public void VincularUsuario(int usuarioId)

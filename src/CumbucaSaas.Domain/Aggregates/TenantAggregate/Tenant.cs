@@ -6,9 +6,9 @@ using CumbucaSaas.Domain.SeedWork;
 namespace CumbucaSaas.Domain.Aggregates.TenantAggregate;
 
 /// <summary>
-/// Restaurante Universitário atendido pelo sistema: nome, local, horário de funcionamento
-/// por dia da semana, foto e cores do app. Usuários, estudantes, turnos, consumos e
-/// feedbacks pertencem a um tenant pela coluna TenantId (sem navegação, como entre
+/// Restaurante Universitário atendido pelo sistema: nome, local, horário e preços do almoço
+/// e da janta, foto e cores do app. Usuários, estudantes, cardápios, o calendário, consumos
+/// e feedbacks pertencem a um tenant pela coluna TenantId (sem navegação, como entre
 /// agregados). Por enquanto existe um só (gravado pela migration) e todo usuário entra nele.
 /// </summary>
 public class Tenant : AggregateRoot
@@ -36,8 +36,6 @@ public class Tenant : AggregateRoot
 
     private static readonly Regex FormatoCor = new("^#[0-9a-fA-F]{6}$", RegexOptions.Compiled);
 
-    private readonly List<HorarioFuncionamento> _horarios = [];
-
     // Usado pelo EF Core.
     private Tenant()
     {
@@ -47,6 +45,8 @@ public class Tenant : AggregateRoot
         Uf = null!;
         CorPrincipal = null!;
         CorSecundaria = null!;
+        Almoco = null!;
+        Janta = null!;
     }
 
     public string Nome { get; private set; }
@@ -70,7 +70,14 @@ public class Tenant : AggregateRoot
     /// <summary>Chave da foto no bucket do S3; nula sem foto.</summary>
     public string? FotoChave { get; private set; }
 
-    public IReadOnlyCollection<HorarioFuncionamento> Horarios => _horarios.AsReadOnly();
+    /// <summary>Horário e preços do almoço (iguais todos os dias).</summary>
+    public TurnoRestaurante Almoco { get; private set; }
+
+    /// <summary>Horário e preços da janta (iguais todos os dias).</summary>
+    public TurnoRestaurante Janta { get; private set; }
+
+    /// <summary>Horário e preços do turno pedido.</summary>
+    public TurnoRestaurante DoTurno(Turno turno) => turno.Id == Turno.Almoco.Id ? Almoco : Janta;
 
     public void AtualizarDados(string nome, string nomeResponsavel, string? endereco, string cidade, string uf)
     {
@@ -107,33 +114,16 @@ public class Tenant : AggregateRoot
         CorSecundaria = secundaria.ToLowerInvariant();
     }
 
-    /// <summary>
-    /// Substitui o horário da semana. No máximo um almoço e uma janta por dia, e o almoço
-    /// termina antes de a janta abrir. Dia sem horário = fechado.
-    /// </summary>
-    public void DefinirHorarios(IEnumerable<HorarioFuncionamento> horarios)
+    /// <summary>O almoço precisa terminar antes de a janta abrir.</summary>
+    public void DefinirTurnos(TurnoRestaurante almoco, TurnoRestaurante janta)
     {
-        var lista = horarios.ToList();
-        if (ErroNosHorarios(lista) is { } erro)
+        if (almoco.Fechamento > janta.Abertura)
         {
-            throw new DomainException(erro);
+            throw new DomainException("O almoço precisa terminar antes de a janta abrir.");
         }
 
-        // Atualiza no lugar (dia + turno é a chave da linha): o que saiu é removido, o que
-        // já existia muda de horário e o que é novo entra.
-        _horarios.RemoveAll(atual => !lista.Any(novo => novo.MesmoTurno(atual)));
-        foreach (var novo in lista)
-        {
-            var atual = _horarios.FirstOrDefault(h => h.MesmoTurno(novo));
-            if (atual is null)
-            {
-                _horarios.Add(novo);
-            }
-            else
-            {
-                atual.AlterarHorario(novo.Abertura, novo.Fechamento);
-            }
-        }
+        Almoco = almoco;
+        Janta = janta;
     }
 
     /// <summary>Troca (ou remove, com nulo) a foto. Devolve a chave anterior, para apagar do bucket.</summary>
@@ -166,38 +156,4 @@ public class Tenant : AggregateRoot
 
     public static bool ContrasteSuficiente(string? cor) =>
         CorValida(cor) && ContrasteComBranco(cor!) >= ContrasteMinimoComBranco;
-
-    /// <summary>Mensagem do primeiro problema no horário da semana, ou nulo se estiver tudo certo.</summary>
-    public static string? ErroNosHorarios(IReadOnlyCollection<HorarioFuncionamento> horarios)
-    {
-        foreach (var dia in horarios.GroupBy(h => h.DiaSemana))
-        {
-            var nome = NomeDoDia(dia.Key);
-            if (dia.GroupBy(h => h.Turno.Id).Any(t => t.Count() > 1))
-            {
-                return $"{nome}: informe no máximo um almoço e uma janta.";
-            }
-
-            var almoco = dia.FirstOrDefault(h => h.Turno.Id == Turno.Almoco.Id);
-            var janta = dia.FirstOrDefault(h => h.Turno.Id == Turno.Janta.Id);
-            if (almoco is not null && janta is not null && almoco.Fechamento > janta.Abertura)
-            {
-                return $"{nome}: o almoço precisa terminar antes de a janta abrir.";
-            }
-        }
-
-        return null;
-    }
-
-    public static string NomeDoDia(DayOfWeek dia) => dia switch
-    {
-        DayOfWeek.Sunday => "Domingo",
-        DayOfWeek.Monday => "Segunda-feira",
-        DayOfWeek.Tuesday => "Terça-feira",
-        DayOfWeek.Wednesday => "Quarta-feira",
-        DayOfWeek.Thursday => "Quinta-feira",
-        DayOfWeek.Friday => "Sexta-feira",
-        DayOfWeek.Saturday => "Sábado",
-        _ => dia.ToString()
-    };
 }

@@ -42,7 +42,7 @@ public sealed class EstudantesController(IMediator mediator, IEstudanteQueries q
         return estudante is null ? NotFound() : Ok(estudante);
     }
 
-    /// <param name="Email">Institucional, terminando em @alunos.ufersa.edu.br.</param>
+    /// <param name="Email">Institucional, do domínio ufersa.edu.br (ou subdomínio, como alunos.ufersa.edu.br).</param>
     /// <param name="TipoSubsidio">"padrao" (paga o preço subsidiado) ou "isento".</param>
     public sealed record CadastrarEstudanteRequest(
         string Nome,

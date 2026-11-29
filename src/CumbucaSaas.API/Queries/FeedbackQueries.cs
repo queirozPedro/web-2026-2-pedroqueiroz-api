@@ -1,3 +1,4 @@
+using CumbucaSaas.Domain.Aggregates.CalendarioAggregate;
 using CumbucaSaas.Domain.Aggregates.FeedbackAggregate;
 using CumbucaSaas.Domain.SeedWork;
 using CumbucaSaas.Infrastructure;
@@ -35,10 +36,14 @@ public sealed class FeedbackQueries(string connectionString, ITenantAtual tenant
     /// </summary>
     internal const string SqlBase = """
         SELECT f."Id", f."Data", f."StatusId", cf."Nome" AS "Categoria", f."Comentario",
-               a."CategoriaId", a."Nota"
+               a."CategoriaId", a."Nota",
+               fr."Id" AS "RefeicaoId", fr."Data" AS "RefeicaoData", fr."TurnoId" AS "RefeicaoTurnoId",
+               fca."Nome" AS "CardapioNome"
         FROM "Feedbacks" f
         JOIN "CategoriasFeedback" cf ON cf."Id" = f."CategoriaFeedbackId"
         LEFT JOIN "Avaliacoes" a ON a."FeedbackId" = f."Id"
+        LEFT JOIN "CalendarioRefeicoes" fr ON fr."Id" = f."CalendarioRefeicaoId"
+        LEFT JOIN "Cardapios" fca ON fca."Id" = fr."CardapioId"
         """;
 
     public async Task<FeedbackViewModel?> ObterPorIdAsync(int id, CancellationToken cancellationToken = default)
@@ -49,7 +54,8 @@ public sealed class FeedbackQueries(string connectionString, ITenantAtual tenant
             new { id, tenantId = tenantAtual.Obrigatorio() },
             cancellationToken: cancellationToken));
 
-        return Agrupar(linhas).FirstOrDefault();
+        var respostas = await RespostasAsync(conexao, [id], cancellationToken);
+        return Agrupar(linhas, respostas).FirstOrDefault();
     }
 
     public async Task<IReadOnlyList<FeedbackViewModel>> ListarAsync(
@@ -100,7 +106,9 @@ public sealed class FeedbackQueries(string connectionString, ITenantAtual tenant
             },
             cancellationToken: cancellationToken));
 
-        return Agrupar(linhas);
+        var lista = linhas.ToList();
+        var respostas = await RespostasAsync(conexao, lista.Select(l => l.Id).Distinct().ToArray(), cancellationToken);
+        return Agrupar(lista, respostas);
     }
 
     public async Task<IReadOnlyList<CategoriaFeedbackViewModel>> ListarCategoriasAsync(
@@ -117,8 +125,41 @@ public sealed class FeedbackQueries(string connectionString, ITenantAtual tenant
         return categorias.ToList();
     }
 
+    /// <summary>Respostas da equipe de cada feedback, da mais antiga para a mais nova.</summary>
+    internal static async Task<IReadOnlyDictionary<int, List<RespostaFeedbackViewModel>>> RespostasAsync(
+        NpgsqlConnection conexao,
+        int[] feedbackIds,
+        CancellationToken cancellationToken)
+    {
+        if (feedbackIds.Length == 0)
+        {
+            return new Dictionary<int, List<RespostaFeedbackViewModel>>();
+        }
+
+        const string sql = """
+            SELECT r."FeedbackId", r."Id", r."Texto", r."CriadaEm", COALESCE(u."Nome", u."Email") AS "Autor"
+            FROM "RespostasFeedback" r
+            JOIN "Usuarios" u ON u."Id" = r."UsuarioId"
+            WHERE r."FeedbackId" = ANY(@feedbackIds)
+            ORDER BY r."FeedbackId", r."CriadaEm", r."Id"
+            """;
+
+        var linhas = await conexao.QueryAsync<LinhaResposta>(new CommandDefinition(
+            sql, new { feedbackIds }, cancellationToken: cancellationToken));
+
+        return linhas
+            .GroupBy(l => l.FeedbackId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(l => new RespostaFeedbackViewModel(
+                        l.Id, l.Texto, DateTime.SpecifyKind(l.CriadaEm, DateTimeKind.Utc), l.Autor))
+                    .ToList());
+    }
+
     /// <summary>O LEFT JOIN traz uma linha por avaliação; junta as notas de cada feedback, mantendo a ordem.</summary>
-    internal static List<FeedbackViewModel> Agrupar(IEnumerable<LinhaFeedback> linhas) =>
+    internal static List<FeedbackViewModel> Agrupar(
+        IEnumerable<LinhaFeedback> linhas,
+        IReadOnlyDictionary<int, List<RespostaFeedbackViewModel>> respostas) =>
         linhas
             .GroupBy(l => l.Id)
             .Select(grupo =>
@@ -136,9 +177,26 @@ public sealed class FeedbackQueries(string connectionString, ITenantAtual tenant
                     Enumeration.FromValue<StatusFeedback>(primeira.StatusId).Name,
                     primeira.Categoria,
                     primeira.Comentario,
-                    notas);
+                    notas,
+                    primeira.RefeicaoId is null
+                        ? null
+                        : new RefeicaoAvaliadaViewModel(
+                            primeira.RefeicaoId.Value,
+                            DateOnly.FromDateTime(primeira.RefeicaoData!.Value),
+                            Enumeration.FromValue<Turno>(primeira.RefeicaoTurnoId!.Value).Name,
+                            primeira.CardapioNome),
+                    respostas.TryGetValue(primeira.Id, out var lista) ? lista : []);
             })
             .ToList();
+
+    private sealed class LinhaResposta
+    {
+        public int FeedbackId { get; init; }
+        public int Id { get; init; }
+        public string Texto { get; init; } = "";
+        public DateTime CriadaEm { get; init; }
+        public string Autor { get; init; } = "";
+    }
 
     /// <summary>Formato bruto do Npgsql: date chega como DateTime.</summary>
     internal sealed class LinhaFeedback
@@ -150,5 +208,9 @@ public sealed class FeedbackQueries(string connectionString, ITenantAtual tenant
         public string Comentario { get; init; } = "";
         public int? CategoriaId { get; init; }
         public int? Nota { get; init; }
+        public int? RefeicaoId { get; init; }
+        public DateTime? RefeicaoData { get; init; }
+        public int? RefeicaoTurnoId { get; init; }
+        public string? CardapioNome { get; init; }
     }
 }

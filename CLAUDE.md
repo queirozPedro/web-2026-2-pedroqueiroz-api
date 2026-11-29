@@ -9,6 +9,8 @@ perfis e permissões, regras de cada entidade, fórmulas do dashboard, padrão d
 pendências. Ao mudar uma regra, atualize o documento no mesmo commit.
 
 - Deploy na AWS (Learner Lab, LabRole): [`aws/DEPLOY.md`](aws/DEPLOY.md)
+- Logs e monitoramento (id de correlação, EventIds, níveis, consultas do CloudWatch, `GET /api/saude`):
+  [`docs/LOGS.md`](docs/LOGS.md)
 - Front: repositório `cumbuca-web` (Angular), pasta irmã deste repositório
 
 ## Como trabalhar aqui

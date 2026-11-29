@@ -65,19 +65,25 @@ public sealed class FeedbacksController(IMediator mediator, IFeedbackQueries que
         CancellationToken cancellationToken) =>
         Ok(await queries.ListarCategoriasAsync(cancellationToken));
 
+    /// <param name="CalendarioRefeicaoId">
+    /// Refeição avaliada (Id do GET /api/calendario), já servida. Nulo = feedback geral sobre o RU.
+    /// </param>
     /// <param name="CategoriaFeedbackId">Id de GET /api/categorias-feedback.</param>
     /// <param name="Notas">
-    /// Uma nota de 1 a 5 para cada categoria: qualidade, sabor, temperatura, variedade,
-    /// atendimento, limpeza e estrutura.
+    /// Só com refeição: uma nota de 1 a 5 para cada categoria (qualidade, sabor, temperatura,
+    /// variedade, atendimento, limpeza e estrutura). No feedback geral, nulo ou vazio.
     /// </param>
     public sealed record EnviarFeedbackRequest(
+        int? CalendarioRefeicaoId,
         int CategoriaFeedbackId,
         string Comentario,
-        IReadOnlyDictionary<string, int> Notas);
+        IReadOnlyDictionary<string, int>? Notas);
 
     /// <summary>
-    /// O estudante logado (com vínculo ativo) envia um feedback; começa com status "novo".
-    /// 409 se o e-mail dele não estiver cadastrado como estudante no RU.
+    /// O estudante logado (com vínculo ativo) avalia uma refeição já servida ou, sem
+    /// <c>calendarioRefeicaoId</c>, manda um feedback geral sobre o RU; começa com status
+    /// "novo". 409 se o e-mail dele não estiver cadastrado como estudante no RU, se a refeição
+    /// ainda não foi servida ou se ele já a avaliou.
     /// </summary>
     [Authorize(Policy = Perfis.Estudante)]
     [HttpPost]
@@ -90,13 +96,18 @@ public sealed class FeedbacksController(IMediator mediator, IFeedbackQueries que
         if (estudanteId is null)
         {
             return Problem(
-                detail: "Seu e-mail não está cadastrado como estudante no RU. Procure a equipe do restaurante.",
+                detail: "Informe sua matrícula e seu curso em Meu perfil para usar esta função.",
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Conflito");
         }
 
         var resultado = await mediator.Send(
-            new EnviarFeedbackCommand(estudanteId.Value, request.CategoriaFeedbackId, request.Comentario, request.Notas),
+            new EnviarFeedbackCommand(
+                estudanteId.Value,
+                request.CalendarioRefeicaoId,
+                request.CategoriaFeedbackId,
+                request.Comentario,
+                request.Notas),
             cancellationToken);
 
         return this.ParaResposta(resultado, () =>
@@ -117,6 +128,28 @@ public sealed class FeedbacksController(IMediator mediator, IFeedbackQueries que
     {
         var resultado = await mediator.Send(new AtualizarStatusFeedbackCommand(id, request.Status), cancellationToken);
         return this.ParaResposta(resultado, NoContent);
+    }
+
+    public sealed record ResponderRequest(string Texto);
+
+    /// <summary>
+    /// Um funcionário responde ao estudante (ele vê em "Meus feedbacks"). Feedback "novo" passa
+    /// a "em_analise". Devolve o feedback atualizado.
+    /// </summary>
+    [Authorize(Policy = Perfis.Funcionario)]
+    [HttpPost("{id:int}/respostas")]
+    [ProducesResponseType<FeedbackViewModel>(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Responder(int id, ResponderRequest request, CancellationToken cancellationToken)
+    {
+        var resultado = await mediator.Send(new ResponderFeedbackCommand(id, request.Texto), cancellationToken);
+        if (resultado.IsFailed)
+        {
+            return this.ParaResposta(resultado, NoContent);
+        }
+
+        return CreatedAtAction(nameof(Obter), new { id }, await queries.ObterPorIdAsync(id, cancellationToken));
     }
 
     /// <summary>Id do Estudante ligado ao usuário logado (claim acrescentada pela UsuarioClaimsTransformation).</summary>

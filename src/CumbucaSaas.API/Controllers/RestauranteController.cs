@@ -9,8 +9,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace CumbucaSaas.API.Controllers;
 
 /// <summary>
-/// O restaurante (tenant) do usuário logado: nome, local, horário de funcionamento, foto e
-/// cores do app. Todos leem (o front aplica as cores); só o funcionário altera.
+/// O restaurante (tenant) do usuário logado: nome, local, horário e preços do almoço e da
+/// janta, foto e cores do app. Todos leem (o front aplica as cores); só o funcionário altera.
 /// </summary>
 [ApiController]
 [Authorize]
@@ -29,7 +29,8 @@ public sealed class RestauranteController(IMediator mediator, IRestauranteQuerie
     /// <param name="Uf">Sigla do estado, ex.: "RN".</param>
     /// <param name="CorPrincipal">"#RRGGBB" (fundo do menu lateral, com texto branco).</param>
     /// <param name="CorSecundaria">"#RRGGBB" (item ativo, botões e links).</param>
-    /// <param name="Horarios">A semana inteira; dia sem horário = fechado.</param>
+    /// <param name="Almoco">Horário ("HH:mm:ss") e preços do aluno e do visitante (R$).</param>
+    /// <param name="Janta">Idem; a janta abre depois de o almoço terminar.</param>
     public sealed record AtualizarRestauranteRequest(
         string Nome,
         string NomeResponsavel,
@@ -38,7 +39,8 @@ public sealed class RestauranteController(IMediator mediator, IRestauranteQuerie
         string Uf,
         string CorPrincipal,
         string CorSecundaria,
-        IReadOnlyList<HorarioFuncionamentoDados> Horarios);
+        TurnoRestauranteDados Almoco,
+        TurnoRestauranteDados Janta);
 
     /// <summary>Altera os dados do restaurante. Devolve o restaurante atualizado.</summary>
     [Authorize(Policy = Perfis.Funcionario)]
@@ -57,7 +59,8 @@ public sealed class RestauranteController(IMediator mediator, IRestauranteQuerie
                 request.Uf,
                 request.CorPrincipal,
                 request.CorSecundaria,
-                request.Horarios),
+                request.Almoco,
+                request.Janta),
             cancellationToken);
 
         return resultado.IsFailed

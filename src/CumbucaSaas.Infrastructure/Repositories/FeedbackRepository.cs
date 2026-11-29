@@ -15,4 +15,12 @@ internal sealed class FeedbackRepository(CumbucaDbContext context) : IFeedbackRe
 
     public Task<bool> ExisteCategoriaAsync(int categoriaFeedbackId, CancellationToken cancellationToken = default) =>
         context.CategoriasFeedback.AnyAsync(c => c.Id == categoriaFeedbackId, cancellationToken);
+
+    public Task<bool> ExisteNaRefeicaoAsync(
+        int calendarioRefeicaoId,
+        int? estudanteId = null,
+        CancellationToken cancellationToken = default) =>
+        context.Feedbacks.AnyAsync(
+            f => f.CalendarioRefeicaoId == calendarioRefeicaoId && (estudanteId == null || f.EstudanteId == estudanteId),
+            cancellationToken);
 }

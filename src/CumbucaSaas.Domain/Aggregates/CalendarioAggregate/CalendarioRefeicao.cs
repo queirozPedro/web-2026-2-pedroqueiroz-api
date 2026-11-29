@@ -1,10 +1,12 @@
+using CumbucaSaas.Domain.Aggregates.CardapioAggregate;
 using CumbucaSaas.Domain.SeedWork;
 
 namespace CumbucaSaas.Domain.Aggregates.CalendarioAggregate;
 
 /// <summary>
-/// Um turno (almoço ou janta) servido em uma data, com horário de funcionamento e cardápio.
-/// É a âncora do RU: produção, consumo e caixa de um turno se ligam a ele.
+/// Um dia do calendário do restaurante num turno (almoço ou janta), com o horário e o
+/// cardápio atribuído. O calendário do restaurante é o conjunto destes registros do tenant.
+/// É a âncora do RU: produção, consumo, caixa e feedbacks de uma refeição se ligam a ele.
 /// </summary>
 public class CalendarioRefeicao : AggregateRoot, IPertenceAoTenant
 {
@@ -35,8 +37,18 @@ public class CalendarioRefeicao : AggregateRoot, IPertenceAoTenant
 
     public string? Observacoes { get; private set; }
 
-    /// <summary>Nulo até o funcionário cadastrar o cardápio do turno.</summary>
-    public Cardapio? Cardapio { get; private set; }
+    /// <summary>Cardápio atribuído (outro agregado). Nulo só nos turnos antigos, de antes dos cardápios.</summary>
+    public int? CardapioId { get; private set; }
+
+    /// <summary>
+    /// Atribuição no calendário: cria o dia/turno com o cardápio e o horário do restaurante.
+    /// </summary>
+    public static CalendarioRefeicao ComCardapio(DateOnly data, Cardapio cardapio, TimeOnly abertura, TimeOnly fechamento)
+    {
+        var calendario = new CalendarioRefeicao(data, cardapio.Turno, abertura, fechamento, null);
+        calendario.AtribuirCardapio(cardapio);
+        return calendario;
+    }
 
     /// <summary>Nulo até o funcionário registrar a produção do turno.</summary>
     public Producao? Producao { get; private set; }
@@ -64,18 +76,30 @@ public class CalendarioRefeicao : AggregateRoot, IPertenceAoTenant
         Observacoes = string.IsNullOrWhiteSpace(observacoes) ? null : observacoes.Trim();
     }
 
-    /// <summary>Cria o cardápio do turno ou substitui os dados do atual.</summary>
-    public void DefinirCardapio(string itens, string categoriaNutricional, decimal precoSubsidiado, decimal precoIntegral)
+    /// <summary>
+    /// Troca o cardápio do turno. O cardápio precisa ser do mesmo turno. Se a refeição já
+    /// teve consumo ou feedback, o command barra antes (outros agregados).
+    /// </summary>
+    public void AtribuirCardapio(Cardapio cardapio)
     {
-        if (Cardapio is null)
+        if (cardapio.Turno.Id != Turno.Id)
         {
-            Cardapio = new Cardapio(itens, categoriaNutricional, precoSubsidiado, precoIntegral);
+            throw new DomainException($"O cardápio \"{cardapio.Nome}\" é de {cardapio.Turno} e não pode ir para o {Turno}.");
         }
-        else
+
+        CardapioId = cardapio.Id;
+    }
+
+    /// <summary>Novo horário (quando o restaurante muda o horário do turno, para os dias futuros).</summary>
+    public void AjustarHorario(TimeOnly abertura, TimeOnly fechamento)
+    {
+        if (fechamento <= abertura)
         {
-            // Altera a mesma instância: o EF trata como UPDATE na tabela Cardapios.
-            Cardapio.Atualizar(itens, categoriaNutricional, precoSubsidiado, precoIntegral);
+            throw new DomainException("O fechamento do turno deve ser depois da abertura.");
         }
+
+        Abertura = abertura;
+        Fechamento = fechamento;
     }
 
     /// <summary>Cria o registro de produção do turno ou corrige o atual.</summary>
@@ -92,14 +116,14 @@ public class CalendarioRefeicao : AggregateRoot, IPertenceAoTenant
     }
 
     /// <summary>
-    /// Registra (ou corrige) os valores contados no fechamento do caixa. Exige o
-    /// cardápio, porque sem preço não há valor estimado para comparar.
+    /// Registra (ou corrige) os valores contados no fechamento do caixa. Exige o cardápio
+    /// atribuído: sem ele o turno não foi servido.
     /// </summary>
     public void FecharCaixa(decimal valorDinheiro, decimal valorPix)
     {
-        if (Cardapio is null)
+        if (CardapioId is null)
         {
-            throw new DomainException("Defina o cardápio do turno antes de fechar o caixa.");
+            throw new DomainException("Atribua o cardápio do turno no calendário antes de fechar o caixa.");
         }
 
         if (FechamentoCaixa is null)

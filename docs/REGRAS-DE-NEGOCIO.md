@@ -22,8 +22,8 @@ não guarda senha (ela fica no Cognito). O front envia o **ID token** do Cognito
 
 | Perfil | Como é definido | Pode (front) | Pode (API) |
 |---|---|---|---|
-| **Funcionário** (administrador) | login com **e-mail e senha** (conta criada em `POST /api/cadastro`) | dashboard, Administração (funcionários, alunos, restaurante) | dashboard, calendário, cardápio, produção, caixa, consumos, estudantes, funcionários (consulta), dados do restaurante, feedbacks (consultar e mudar status), auditoria |
-| **Estudante** | login com **Google** e e-mail cujo domínio é `ufersa.edu.br` ou termina em `.ufersa.edu.br` | tela de feedback | ver o calendário/cardápio, **enviar feedback**, ver os próprios feedbacks |
+| **Funcionário** (administrador) | login com **e-mail e senha** (conta criada em `POST /api/cadastro`) | dashboard, Calendário (atribuir cardápios, ver reservas, fechar dias), Cardápios, Pratos, Feedbacks (status e respostas), Avisos, Administração (funcionários, alunos, restaurante) | dashboard, calendário, dias sem funcionamento, cardápios, pratos, produção, caixa, consumos, estudantes, funcionários (consulta), dados do restaurante, feedbacks (consultar, mudar status e responder), avisos, auditoria |
+| **Estudante** | login com **Google** e e-mail cujo domínio é `ufersa.edu.br` ou termina em `.ufersa.edu.br` | Calendário (ver e reservar), Feedback | ver o calendário com os cardápios e alergênicos, **reservar** as próximas refeições, **avaliar a refeição servida**, mandar **feedback geral** sobre o RU, ver os próprios feedbacks (com as respostas) e os avisos |
 | **Público externo** | não faz login | — | só aparece como consumo registrado pelo funcionário no balcão |
 | Google com outro domínio | — | tela "sem acesso" | autenticado, mas sem perfil: **403** em tudo |
 
@@ -69,10 +69,16 @@ Nome completo, e-mail, data de nascimento e senha, todos obrigatórios.
 | `GET /api/funcionarios`, `GET /api/alunos` | funcionário |
 | `GET /api/dashboard` | funcionário |
 | `GET /api/calendario`, `/dia/{data}`, `/{id}` | qualquer usuário logado |
-| `POST/PUT/DELETE /api/calendario...`, `PUT .../cardapio`, `.../producao`, `.../caixa` | funcionário |
+| `PUT/DELETE /api/calendario/{data}/{turno}` (atribuir/tirar cardápio), `POST /api/calendario/periodo` (cardápio num intervalo), `PUT /api/calendario/{id}`, `.../producao`, `.../caixa` | funcionário |
+| `PUT/DELETE /api/calendario/{id}/reserva` | estudante |
+| `GET /api/dias-sem-funcionamento` | qualquer usuário logado |
+| `POST/DELETE /api/dias-sem-funcionamento...` | funcionário |
+| `/api/cardapios...`, `/api/pratos...`, `GET /api/alergenos` | funcionário |
+| `GET /api/avisos` (vigentes) | qualquer usuário logado |
+| `GET /api/avisos/todos`, `GET/POST/PUT/DELETE /api/avisos/{id}` | funcionário |
 | `/api/estudantes...` | funcionário |
 | `/api/consumos...` | funcionário |
-| `GET /api/feedbacks`, `GET /api/feedbacks/{id}`, `PATCH /api/feedbacks/{id}/status`, `GET /api/estudantes/{id}/feedbacks` | funcionário |
+| `GET /api/feedbacks`, `GET /api/feedbacks/{id}`, `PATCH /api/feedbacks/{id}/status`, `POST /api/feedbacks/{id}/respostas`, `GET /api/estudantes/{id}/feedbacks` | funcionário |
 | `POST /api/feedbacks`, `GET /api/feedbacks/meus` | estudante |
 | `GET /api/categorias-feedback` | qualquer usuário logado |
 | `GET /api/auditoria` | funcionário |
@@ -83,7 +89,7 @@ Respostas: 400 (validação, com os campos), 401 (sem token ou token inválido),
 permissão ou cadastro incompleto), 404 (não encontrado), 409 (conflito com o estado atual dos
 dados).
 
-### Tenant / restaurante (`Tenant`, tabelas `Tenants` e `HorariosFuncionamento`)
+### Tenant / restaurante (`Tenant`, tabela `Tenants`)
 O Restaurante Universitário atendido. Por enquanto existe **um só**, gravado pela migration
 (`HasData`): Id 1, "Restaurante Universitário: Ufersa - Campus Pau dos Ferros", responsável
 "Pedro Andrade" (provisório), Pau dos Ferros/RN. **Todo usuário novo entra nele**
@@ -100,19 +106,24 @@ O Restaurante Universitário atendido. Por enquanto existe **um só**, gravado p
 | Cor principal | `#RRGGBB` (gravada em minúsculas): fundo do menu lateral |
 | Cor secundária | `#RRGGBB`: item ativo do menu, botões e links |
 | Foto | opcional, no S3 |
-| Horário de funcionamento | por dia da semana, ver abaixo |
+| Almoço e janta | horário e preços de cada turno, ver abaixo |
 
 - **Cores**: as duas ficam sob texto branco no app, então precisam de **contraste de pelo menos
   3:1 com o branco** (cálculo da WCAG, `Tenant.ContrasteComBranco`). As cores do seed são as do
   tema original (`#1b4535` e `#c2571e`). O front grava as cores nas variáveis CSS
   `--color-sidebar` e `--color-accent` (e deriva `--color-accent-soft`).
-- **Horário de funcionamento** (`HorarioFuncionamento`, owned, chave `TenantId + DiaSemana +
-  TurnoId`): para cada dia da semana (0 = domingo ... 6 = sábado), no máximo **um almoço e uma
-  janta**, cada um com abertura e fechamento (fechamento depois da abertura); no mesmo dia o
-  **almoço termina antes de a janta abrir**. **Dia sem horário = fechado.** O PUT manda a semana
-  inteira; a lista é atualizada no lugar (o que saiu é removido). O seed traz um horário
-  **provisório**: segunda a sexta, almoço 11:00–13:30 e janta 17:00–19:00. Por enquanto é só
-  informativo: o turno do calendário continua com o próprio horário.
+- **Almoço e janta** (`TurnoRestaurante`, owned, colunas `AlmocoAbertura`, `AlmocoFechamento`,
+  `AlmocoPrecoAluno`, `AlmocoPrecoVisitante` e as mesmas de `Janta`): **um horário por turno,
+  igual em todos os dias** (sem separar por dia da semana), e **quatro preços**: almoço e janta
+  do **aluno** e almoço e janta do **visitante** (público externo).
+  - Fechamento depois da abertura; o **almoço termina antes de a janta abrir**.
+  - Preços maiores que zero, com 2 casas; o do aluno não passa o do visitante. No PUT os quatro
+    são obrigatórios. No seed ficam **nulos** (não configurados): até alguém salvar os preços,
+    o consumo daquele turno dá 409.
+  - O horário vira o da refeição quando um cardápio é atribuído a um dia. Ao mudar o horário de
+    um turno, os **dias futuros** (depois de hoje) desse turno ainda sem produção, caixa ou
+    consumo passam a usar o novo; hoje e o passado ficam como foram.
+  - Seed: almoço 11:00–13:30 e janta 17:00–19:00 (provisório).
 - **Foto**: `PUT /api/restaurante/foto` (multipart, campo `foto`), JPG, PNG ou WebP até 2 MB, no
   mesmo bucket privado das fotos de perfil (`Perfil:Bucket`), em `tenants/{id}/foto-{data}.{ext}`;
   a anterior é apagada depois que a nova está gravada, e a nova é apagada se a gravação no banco
@@ -122,16 +133,21 @@ O Restaurante Universitário atendido. Por enquanto existe **um só**, gravado p
 - **Usuários e alunos do restaurante**: não são coleções do `Tenant` (agregados se ligam só por
   Id). Cada `Usuario` e `Estudante` tem o `TenantId`; as listas de Administração são
   `GET /api/funcionarios` (usuários com perfil funcionário do tenant) e `GET /api/alunos`.
-- **Lista de alunos** (`GET /api/alunos`): junta o **cadastro do RU** (`Estudante`, feito pelo
-  funcionário, com matrícula) e a **conta** (`Usuario` com perfil estudante, criada no primeiro
-  login com Google). Uma linha por aluno: os dois ligados (`Estudante.UsuarioId` ou, antes do
-  próximo login, o mesmo e-mail), só o cadastro (ainda não entrou) ou **só a conta** (entrou,
-  mas ainda não tem cadastro no RU: matrícula, curso, vínculo e subsídio nulos; não envia
-  feedback nem consome como estudante até ser cadastrado).
+- **Lista de alunos** (`GET /api/alunos`): junta o **cadastro do RU** (`Estudante`, com
+  matrícula, criado pelo próprio aluno no perfil ou pelo funcionário na API) e a **conta**
+  (`Usuario` com perfil estudante, criada no primeiro login com Google). Uma linha por aluno:
+  os dois ligados (`Estudante.UsuarioId` ou, antes do próximo login, o mesmo e-mail), só o
+  cadastro (ainda não entrou) ou **só a conta** (entrou, mas ainda não informou matrícula e
+  curso: esses campos, vínculo e subsídio vêm nulos; não envia feedback, não reserva nem
+  consome como estudante até informar). A tela mostra "Sem matrícula" e não tem a coluna de
+  subsídio.
 
-- `CalendarioRefeicoes`, `Estudantes`, `RegistrosConsumo`, `Feedbacks`, `Usuarios` e
-  `HistoricoAlteracoes` têm a coluna `TenantId` (FK Restrict). As partes owned (cardápio,
-  produção, caixa, avaliações) seguem o dono. `CategoriasFeedback` é global.
+- `Pratos`, `Cardapios`, `CalendarioRefeicoes`, `Reservas`, `DiasSemFuncionamento`, `Avisos`,
+  `Estudantes`, `RegistrosConsumo`, `Feedbacks`, `Usuarios` e `HistoricoAlteracoes` têm a coluna
+  `TenantId` (FK Restrict). As partes owned (alergênicos do prato, pratos do cardápio, produção,
+  caixa, avaliações, respostas) seguem o dono. `CategoriasFeedback` e `Alergenos` são globais.
+- **O calendário é 1 para 1 com o restaurante**: é o conjunto das refeições
+  (`CalendarioRefeicoes`) do tenant, sem tabela própria (ela só teria o `TenantId`).
 - **Toda consulta filtra pelo tenant do usuário logado**: filtro global do EF
   (`HasQueryFilter`) nos repositórios e `"TenantId" = @tenantId` em todo SQL das queries Dapper.
   O tenant da requisição é definido no `RegistrarAcessoCommand` (`TenantAtual`, scoped).
@@ -148,19 +164,91 @@ horário de verão). Ver `Commands/HoraLocal.cs`. A Lambda roda em UTC, então n
 `DateTime.Now` para isso.
 
 ### Calendário de refeições (`CalendarioRefeicao`, tabela `CalendarioRefeicoes`)
-Um **turno** (`almoco` ou `janta`) servido em uma **data**, com horário de abertura e fechamento.
-É a âncora de tudo: cardápio, produção, caixa e consumos pertencem a um turno.
-- **Só um almoço e uma janta por data** (índice único `Data + TurnoId`; repetir dá 409).
-- O fechamento precisa ser **depois** da abertura.
-- **Não pode ser removido** se já tiver produção, caixa fechado ou consumos (409). Remover leva o
-  cardápio junto.
+Uma **refeição**: um dia num turno (`almoco` ou `janta`), com horário de abertura e fechamento e
+o **cardápio atribuído** (`CardapioId`). É a âncora de tudo: produção, caixa, consumos e
+feedbacks pertencem a uma refeição. Cada dia tem **no máximo um almoço e uma janta**.
+- **Atribuir** (`PUT /api/calendario/{data}/{turno}` com `{ cardapioId }`): o cardápio tem que
+  ser do mesmo turno (400). Sem refeição nesse dia e turno, ela é **criada com o horário do
+  restaurante** para o turno. Qualquer dia aceita cardápio, inclusive datas passadas.
+- **Trocar** o cardápio: permitido até a refeição ter **consumo ou feedback** (409 depois disso:
+  o que foi servido e avaliado não muda de cardápio).
+- **Tirar** (`DELETE /api/calendario/{data}/{turno}`): remove a refeição do calendário. 409 se
+  já tiver produção, caixa, consumo ou feedback.
+- `PUT /api/calendario/{id}` ajusta data, turno, horário e observações de uma refeição (só pelo
+  Swagger). O fechamento precisa ser **depois** da abertura.
+- O GET traz, em cada refeição, o cardápio (`id`, `nome`, `itens`, `categoriaNutricional`),
+  `cardapioTravado` (já tem consumo ou feedback) e `possuiMovimento` (não pode ser tirada).
+- Refeições antigas, de antes dos cardápios, podem estar sem cardápio: não aceitam consumo,
+  caixa nem feedback até receberem um.
+- **Dia sem funcionamento** (ver abaixo): o dia/turno fechado não aceita cardápio (409).
+- **Período** (`POST /api/calendario/periodo`, botão "Preencher período"): o mesmo cardápio em
+  todos os dias de `inicio` a `fim` (até 120 dias) que caem nos `diasDaSemana` marcados
+  (0 = domingo ... 6 = sábado; o front começa em segunda a sexta). Dias fechados ficam de fora;
+  dias com outro cardápio só mudam com `substituir: true`, e os que já têm consumo ou feedback
+  nunca mudam. Devolve `{ atribuidos, jaTinham, ignorados: [{ data, motivo, detalhe }] }`
+  (`motivo`: `fechado`, `outro_cardapio` ou `com_movimento`).
+- Tirar o cardápio do dia apaga junto as **reservas** da refeição (elas não contam como
+  movimento). O GET traz `reservas` (quantas) e `reservada` (o estudante logado reservou).
 
-### Cardápio (`Cardapio`, tabela `Cardapios`, 1 para 1 com o turno)
-Itens (texto livre), categoria nutricional (texto livre: "Tradicional", "Vegetariano"...),
-**preço subsidiado** (estudante) e **preço integral** (externo).
-- Preços maiores que zero, com 2 casas decimais.
-- O subsidiado não pode passar do integral.
-- Sem cardápio, o turno **não aceita consumo nem fechamento de caixa** (409).
+### Cardápio (`Cardapio`, tabelas `Cardapios` e `CardapiosPratos`)
+Criado à parte na tela **Cardápios** e reutilizado: o mesmo cardápio vai para quantos dias
+quiser. É uma **lista de pratos** (tela Pratos), na ordem em que aparecem. **Não tem preço**
+(os preços são do restaurante, por turno).
+
+| Campo | Regra |
+|---|---|
+| Nome | obrigatório, até 100; **único por restaurante e turno**, sem diferenciar maiúsculas (409) |
+| Turno | `almoco` ou `janta`; **não muda** depois de criado |
+| Pratos (`pratoIds`) | de 1 a 20 pratos do restaurante, sem repetir; a ordem enviada é a ordem do cardápio (o front ordena por tipo: principal, guarnição, salada, sobremesa, bebida) |
+| Categoria nutricional | obrigatória, até 60 (texto livre: "Tradicional", "Vegetariano"...) |
+
+- Editar vale para **todos os dias** em que o cardápio está. Consumos já registrados guardam o
+  valor pago e não mudam.
+- As leituras devolvem `pratos: [{ id, nome, tipo, alergenos: ["Glúten", ...] }]`.
+- **Excluir** só se ele não estiver em nenhum dia do calendário (409 com quantos dias são).
+- Sem cardápio atribuído, a refeição **não aceita consumo, fechamento de caixa nem feedback** (409).
+
+### Prato (`Prato`, tabelas `Pratos` e `PratosAlergenos`)
+Cadastrado uma vez na tela **Pratos** e usado em quantos cardápios quiser.
+
+| Campo | Regra |
+|---|---|
+| Nome | obrigatório, até 100; **único por restaurante**, sem diferenciar maiúsculas (409) |
+| Tipo | `principal`, `guarnicao`, `salada`, `sobremesa` ou `bebida` |
+| Descrição | opcional, até 300 |
+| Alergênicos (`alergenoIds`) | Ids de `GET /api/alergenos` (lista vazia se não tiver) |
+
+- Editar vale para todos os cardápios em que o prato está.
+- **Excluir** só se ele não estiver em nenhum cardápio (409 com quantos são).
+
+### Alergênico (`Alergeno`, tabela `Alergenos`)
+Lista fixa e global, gravada pela migration (`HasData`): 1 Glúten, 2 Lactose, 3 Leite, 4 Ovo,
+5 Soja, 6 Amendoim, 7 Castanhas, 8 Peixe, 9 Crustáceos. Sem tela para editar.
+
+### Reserva (`Reserva`, tabela `Reservas`)
+Intenção de refeição: o **estudante** avisa que vai comer numa refeição do calendário. A
+contagem aparece para o funcionário no calendário (ajuda a decidir quanto produzir).
+- `PUT /api/calendario/{id}/reserva` reserva; `DELETE` cancela. Os dois devolvem a refeição.
+- Precisa: cadastro no RU com **vínculo ativo**, refeição **com cardápio** e **antes da abertura**
+  do turno (dia futuro, ou hoje antes do horário de abertura, UTC-3). Depois disso, 409.
+- **Uma por estudante em cada refeição** (índice único); reservar de novo não dá erro.
+- Não é obrigatória para comer nem entra no consumo: é só o aviso.
+
+### Dia sem funcionamento (`DiaSemFuncionamento`, tabela `DiasSemFuncionamento`)
+Dia em que o restaurante não abre (feriado, recesso, greve...), inteiro (`turno` nulo) ou só
+num turno, com o **motivo** (obrigatório, até 200). O calendário mostra "Fechado · motivo".
+- Fechar é barrado (409) se o dia/turno já tem **cardápio no calendário** (tire antes) ou se já
+  está fechado (o dia inteiro cobre os dois turnos).
+- Com o dia fechado, **atribuir cardápio dá 409**. Reabrir = excluir o registro.
+
+### Aviso (`Aviso`, tabela `Avisos`)
+Comunicado do restaurante para os estudantes: título (até 100), mensagem (até 1000), autor
+(o funcionário logado), data de publicação (UTC) e, opcional, **"aparece até"** (`expiraEm`,
+último dia, não pode ser no passado).
+- `GET /api/avisos` devolve só os **vigentes** (sem prazo ou com prazo hoje ou depois); o
+  funcionário vê todos em `/api/avisos/todos`.
+- O front mostra os vigentes no topo do Calendário e do Feedback; quem fecha um aviso não o vê
+  mais naquele navegador. Mudanças avisam pelo WebSocket (`avisos-atualizados`).
 
 ### Produção (`Producao`, tabela `Producoes`, 1 para 1 com o turno)
 Quantidade de refeições **produzidas** no turno (≥ 0) e observações.
@@ -170,28 +258,38 @@ Quantidade de refeições **produzidas** no turno (≥ 0) e observações.
 ### Fechamento de caixa (`FechamentoCaixa`, tabela `FechamentosCaixa`, 1 para 1 com o turno)
 "Pagamentos/Caixa" da especificação: valor **contado em dinheiro** e valor **recebido via Pix**
 (≥ 0) informados pelo funcionário ao fechar o turno.
-- Exige cardápio cadastrado.
+- Exige cardápio atribuído.
 - Real arrecadado = dinheiro + Pix.
 - Pode ser corrigido (o PUT substitui os valores).
 
 ### Estudante (`Estudante`, tabela `Estudantes`)
-Nome, e-mail institucional (`@alunos.ufersa.edu.br`, gravado em minúsculas), matrícula, curso,
-vínculo e tipo de subsídio.
+Nome, e-mail institucional (domínio `ufersa.edu.br` ou subdomínio, como `alunos.ufersa.edu.br`,
+o mesmo do login com Google; gravado em minúsculas), matrícula, curso, vínculo e tipo de
+subsídio.
+- **O próprio aluno cria o cadastro** ao informar matrícula e curso em "Meu perfil"
+  (`PUT /profile`): começa ativo, com subsídio `padrao`, e já fica ligado ao usuário. Se já
+  existir cadastro com o e-mail dele (feito pelo funcionário), matrícula, curso e nome são
+  atualizados.
+- Enquanto não informar, o front leva o aluno ao perfil depois do login, mostra um aviso no
+  topo (e um ponto laranja na foto) e não deixa enviar feedback; a API responde 409 no feedback
+  e na reserva.
 - **Matrícula e e-mail são únicos** (409).
 - Começa com vínculo **ativo**. Vínculo `inativo` (formatura, trancamento...) não consome como
   estudante nem envia feedback.
-- Tipo de subsídio: `padrao` paga o preço subsidiado; `isento` não paga (por exemplo, auxílio
+- Tipo de subsídio: `padrao` paga o preço do aluno; `isento` não paga (por exemplo, auxílio
   alimentação).
-- Nome e e-mail ficam no estudante porque o cadastro acontece antes do primeiro login dele.
+- Nome e e-mail ficam no estudante porque o cadastro pode acontecer antes do primeiro login
+  dele (feito pelo funcionário).
 
 ### Registro de consumo (`RegistroConsumo`, tabela `RegistrosConsumo`)
 Uma refeição servida no ponto de venda. É a base dos indicadores.
-- **Estudante**: precisa existir e estar ativo. É identificado por `qrcode` (simulado) ou
-  `matricula` (padrão). Paga o **preço subsidiado** ou **R$ 0** se for isento; nesse caso não há
-  forma de pagamento.
-- **Externo**: sem cadastro, identificação sempre `balcao`, paga o **preço integral**. A forma de
-  pagamento é obrigatória.
-- **O valor pago nunca vem do cliente**: é calculado pelo cardápio do turno conforme o tipo.
+- **Estudante** (aluno): precisa existir e estar ativo. É identificado por `qrcode` (simulado)
+  ou `matricula` (padrão). Paga o **preço do aluno** no turno, ou **R$ 0** se for isento; nesse
+  caso não há forma de pagamento.
+- **Externo** (visitante): sem cadastro, identificação sempre `balcao`, paga o **preço do
+  visitante** no turno. A forma de pagamento é obrigatória.
+- **O valor pago nunca vem do cliente**: sai dos **preços do restaurante** para o turno
+  (almoço/janta) conforme o tipo. Sem cardápio atribuído ou sem o preço configurado: 409.
 - Forma de pagamento: `dinheiro` ou `pix`, obrigatória quando há valor a pagar.
 - O **horário precisa estar dentro do funcionamento do turno** (409). Se não for informado, vale o
   horário atual (UTC-3).
@@ -199,14 +297,26 @@ Uma refeição servida no ponto de venda. É a base dos indicadores.
 - Cancelar (DELETE) apaga o registro (lançamento feito por engano).
 
 ### Feedback e avaliações (`Feedback`, tabelas `Feedbacks` e `Avaliacoes`)
-Enviado pelo **estudante logado** com vínculo ativo: um assunto (categoria de feedback), um
+O **estudante logado** com vínculo ativo manda feedback de dois jeitos. **Geral sobre o RU**
+(`calendarioRefeicaoId` nulo): só o assunto e o comentário, **sem notas** (mandar notas dá 400),
+quantos quiser; não entra nas médias do dashboard. Ou **avalia uma refeição servida** (`calendarioRefeicaoId`:
+um dia + turno do calendário e, por ela, o cardápio): um assunto (categoria de feedback), um
 comentário (até 2000 caracteres) e uma **nota de 1 a 5 para cada uma das 7 categorias de
 avaliação**: qualidade, sabor, temperatura, variedade, atendimento, limpeza e estrutura.
-- **As 7 notas são obrigatórias** (o dashboard calcula a média de cada categoria sobre todos os
-  feedbacks).
-- A data é a de hoje (UTC-3). O status começa em `novo`.
+- A refeição precisa ter cardápio e **já ter sido servida**: dia anterior a hoje, ou hoje depois
+  da abertura do turno (UTC-3). Antes disso, 409.
+- **Um feedback por estudante em cada refeição** (índice único `EstudanteId +
+  CalendarioRefeicaoId`; repetir dá 409).
+- **As 7 notas são obrigatórias** na refeição (o dashboard calcula a média de cada categoria
+  sobre os feedbacks de refeição).
+- A data do feedback é a do envio (UTC-3). O status começa em `novo`. As listas devolvem
+  `refeicao: { id, data, turno, cardapio }` (nula no feedback geral e nos de antes dos cardápios) e `notas` vazio (`{}`) no geral.
 - O funcionário muda o status: `novo` → `em_analise` → `resolvido` (qualquer ordem). Mudar o
   status gera o evento de domínio `StatusFeedbackAlteradoDomainEvent`.
+- **Respostas** (`RespostaFeedback`, tabela `RespostasFeedback`, parte do agregado): o
+  funcionário responde (`POST /api/feedbacks/{id}/respostas`, texto até 1000) e o estudante vê
+  em "Meus feedbacks". Responder um feedback **`novo` o passa para `em_analise`**. As listas
+  devolvem `respostas: [{ id, texto, criadaEm, autor }]`.
 - O estudante vem do token, nunca do corpo da requisição.
 
 ### Categorias de feedback (`CategoriaFeedback`, tabela `CategoriasFeedback`)
@@ -228,6 +338,11 @@ concluído), perfil, data de criação e `CadastroConcluidoEm` (UTC; nulo = cada
 Tela "Meu perfil" no front (`/perfil`), para funcionário e estudante.
 - `PUT /profile` (multipart/form-data): nome completo e data de nascimento (mesmas regras do
   cadastro) e, opcional, a **foto** (JPG, PNG ou WebP, até 2 MB).
+- **Estudante**: também `matricula` (obrigatória, até 20, só letras, números, ponto e hífen;
+  **única**, 409 se for de outro aluno) e `curso` (obrigatório, até 100). Criam ou atualizam o
+  cadastro do RU (ver Estudante). O funcionário não manda esses campos.
+- `GET /profile` e `GET /api/usuarios/me` devolvem `matricula` e `curso` (nulos para o
+  funcionário e para o aluno que ainda não informou).
 - A foto vai para o bucket **privado** do S3 (`Perfil:Bucket`), em `perfis/{sub}/foto-{data}.{ext}`;
   a anterior é apagada depois que a nova é gravada. A tela recebe um link temporário (1 hora).
 - O perfil vai para a tabela do DynamoDB `Perfil:Tabela` (`pedroqueiroz-message-2026.2`), um
@@ -258,7 +373,7 @@ front (`cumbuca-web/src/app/pages/dashboard/dashboard.utils.ts`).
 | `servido` | quantidade de consumos do turno |
 | `excedente` | produzido − servido, mínimo 0 |
 | `estudantes` / `externos` | consumos por tipo de cliente |
-| `estimado` | soma do valor pago dos consumos (clientes × preço esperado do cardápio) |
+| `estimado` | soma do valor pago dos consumos (clientes × preço do restaurante no turno) |
 | `dinheiro` / `pix` | valores do **fechamento de caixa**; com o caixa ainda aberto, a soma dos consumos pagos em cada forma |
 | `real` | dinheiro + pix |
 | `fluxoPorHora` | consumos na 1ª, 2ª e 3ª hora contadas da abertura do turno (o que passar entra na 3ª) |
@@ -293,10 +408,11 @@ src/CumbucaSaas.API/Program.cs                    registro de validators, querie
 - **Enumerations** (`Turno`, `StatusFeedback`, `TipoCliente`...) são gravadas pelo **Id**
   (colunas `XxxId`) e trafegam na API pelo **Name** (`"almoco"`, `"em_analise"`...).
 - Agregados se referenciam **só por Id**, com chave estrangeira `Restrict` (sem navegação).
-  Partes 1 para 1 de um agregado (cardápio, produção, caixa) são `OwnsOne` com tabela própria.
+  Partes 1 para 1 de um agregado (produção, caixa) são `OwnsOne` com tabela própria.
 - Erros: `NaoEncontradoError` (404), `ConflitoError` (409), `ValidacaoError` (400).
   `DomainException` é a guarda do domínio; quando a regra depende do estado, o handler a converte
-  em `ConflitoError`.
+  em `ConflitoError`. A que escapar vira **400** com a mensagem (no `RegistroRequisicoesMiddleware`);
+  qualquer outra exceção vira **500** com o `correlationId` no corpo. Logs: [`LOGS.md`](LOGS.md).
 - Commands que mudam dados chamam `INotificadorTempoReal.NotificarAsync("dashboard-atualizado")`
   **depois** de gravar.
 - Datas em parâmetros Dapper vão como texto ISO com `CAST(@x AS date)`; `date` volta como
@@ -320,8 +436,11 @@ fica nos **User Secrets** (`ConnectionStrings:CumbucaDb`), e na Lambda em
 
 ## 5. Pendências conhecidas
 
-- **Telas de cadastro no front**: calendário/cardápio, produção, caixa, ponto de venda (consumo),
-  estudantes, envio de feedback pelo estudante, gestão de status. Hoje só pelo Swagger.
+- **Telas de cadastro no front**: produção, caixa, ponto de venda (consumo). Hoje só pelo
+  Swagger. O aluno se cadastra sozinho no perfil; o funcionário ainda não muda vínculo nem
+  subsídio pela tela (só `PATCH /api/estudantes/{id}/vinculo` no Swagger).
+- **Reservas no dashboard**: usar a contagem de reservas na estimativa de produção (hoje ela só
+  aparece no calendário).
 - **Relatórios CSV/PDF** com filtro por período (previstos na especificação, com S3).
 - **Deploy da versão atual na Lambda**: gerar o pacote de novo (`aws/DEPLOY.md`, passo 4). A
   LabRole precisa poder chamar `cognito-idp:AdminCreateUser`, `AdminSetUserPassword` e
@@ -329,9 +448,6 @@ fica nos **User Secrets** (`ConnectionStrings:CumbucaDb`), e na Lambda em
 - **Confirmação de e-mail** no cadastro de funcionário (hoje a conta nasce verificada) e
   restrição de quem pode criar conta de funcionário (hoje qualquer pessoa cria).
 - **Divisão entre tenants**: escolher/criar o tenant do usuário (hoje todos entram no tenant 1).
-- **Cardápios do restaurante**: tela e regras próprias por tenant (hoje o cardápio é por turno do
-  calendário, que já pertence ao tenant).
-- **Usar o horário de funcionamento** do restaurante como padrão ao criar turnos no calendário (e
-  impedir turno em dia fechado).
+- **Indicadores por cardápio** no dashboard (média das notas e excedente de cada cardápio).
 - Cadastro de estudante e ações sobre funcionários/alunos na Administração (hoje só consulta).
-- No front, o estudante só tem a tela de feedback (o cardápio do dia ainda não tem tela).
+- Atribuir um cardápio a vários dias de uma vez (hoje é dia a dia na grade do calendário).

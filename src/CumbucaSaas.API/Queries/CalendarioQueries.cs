@@ -6,11 +6,12 @@ using Npgsql;
 
 namespace CumbucaSaas.API.Queries;
 
-public sealed record CardapioViewModel(
-    string Itens,
-    string CategoriaNutricional,
-    decimal PrecoSubsidiado,
-    decimal PrecoIntegral);
+/// <summary>Cardápio atribuído ao dia, com os pratos na ordem do cardápio.</summary>
+public sealed record CardapioDoDiaViewModel(
+    int Id,
+    string Nome,
+    IReadOnlyList<PratoDoCardapioViewModel> Pratos,
+    string CategoriaNutricional);
 
 public sealed record ProducaoViewModel(int QuantidadeProduzida, string? Observacoes);
 
@@ -18,8 +19,12 @@ public sealed record ProducaoViewModel(int QuantidadeProduzida, string? Observac
 public sealed record FechamentoCaixaViewModel(decimal ValorDinheiro, decimal ValorPix, decimal ValorTotal);
 
 /// <summary>
-/// Turno do calendário. Datas saem como "YYYY-MM-DD", horários como "HH:mm:ss" e o turno pelo Name.
-/// Cardápio, produção e caixa vêm nulos enquanto não forem registrados.
+/// Refeição do calendário (um dia num turno). Datas saem como "YYYY-MM-DD", horários como
+/// "HH:mm:ss" e o turno pelo Name. Cardápio, produção e caixa vêm nulos enquanto não existirem.
+/// CardapioTravado: já tem consumo ou feedback (o cardápio não pode mais ser trocado).
+/// PossuiMovimento: tem produção, caixa, consumo ou feedback (o dia não pode ser tirado).
+/// Reservas: quantos estudantes disseram que vão comer. Reservada: o estudante logado reservou
+/// (sempre false para o funcionário).
 /// </summary>
 public sealed record CalendarioRefeicaoViewModel(
     int Id,
@@ -28,19 +33,30 @@ public sealed record CalendarioRefeicaoViewModel(
     TimeOnly Abertura,
     TimeOnly Fechamento,
     string? Observacoes,
-    CardapioViewModel? Cardapio,
+    CardapioDoDiaViewModel? Cardapio,
     ProducaoViewModel? Producao,
-    FechamentoCaixaViewModel? FechamentoCaixa);
+    FechamentoCaixaViewModel? FechamentoCaixa,
+    bool CardapioTravado,
+    bool PossuiMovimento,
+    int Reservas,
+    bool Reservada);
 
 public interface ICalendarioQueries
 {
-    /// <summary>Turnos em ordem cronológica (almoço antes da janta). Sem período, devolve todos.</summary>
+    /// <summary>
+    /// Turnos em ordem cronológica (almoço antes da janta). Sem período, devolve todos.
+    /// <paramref name="estudanteId"/>: marca as refeições que esse estudante reservou.
+    /// </summary>
     Task<IReadOnlyList<CalendarioRefeicaoViewModel>> ListarAsync(
         DateOnly? inicio,
         DateOnly? fim,
+        int? estudanteId,
         CancellationToken cancellationToken = default);
 
-    Task<CalendarioRefeicaoViewModel?> ObterPorIdAsync(int id, CancellationToken cancellationToken = default);
+    Task<CalendarioRefeicaoViewModel?> ObterPorIdAsync(
+        int id,
+        int? estudanteId,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>Leitura direta no PostgreSQL com Dapper, sem passar pelo EF nem pelo domínio.</summary>
@@ -48,11 +64,16 @@ public sealed class CalendarioQueries(string connectionString, ITenantAtual tena
 {
     private const string SqlBase = """
         SELECT c."Id", c."Data", c."TurnoId", c."Abertura", c."Fechamento", c."Observacoes",
-               ca."Itens", ca."CategoriaNutricional", ca."PrecoSubsidiado", ca."PrecoIntegral",
+               ca."Id" AS "CardapioId", ca."Nome" AS "CardapioNome", ca."CategoriaNutricional",
                pr."QuantidadeProduzida", pr."Observacoes" AS "ObservacoesProducao",
-               fc."ValorDinheiro", fc."ValorPix"
+               fc."ValorDinheiro", fc."ValorPix",
+               EXISTS (SELECT 1 FROM "RegistrosConsumo" r WHERE r."CalendarioRefeicaoId" = c."Id")
+                   OR EXISTS (SELECT 1 FROM "Feedbacks" f WHERE f."CalendarioRefeicaoId" = c."Id") AS "CardapioTravado",
+               (SELECT COUNT(*) FROM "Reservas" rs WHERE rs."CalendarioRefeicaoId" = c."Id")::int AS "Reservas",
+               EXISTS (SELECT 1 FROM "Reservas" rs
+                       WHERE rs."CalendarioRefeicaoId" = c."Id" AND rs."EstudanteId" = @estudanteId) AS "Reservada"
         FROM "CalendarioRefeicoes" c
-        LEFT JOIN "Cardapios" ca ON ca."CalendarioRefeicaoId" = c."Id"
+        LEFT JOIN "Cardapios" ca ON ca."Id" = c."CardapioId"
         LEFT JOIN "Producoes" pr ON pr."CalendarioRefeicaoId" = c."Id"
         LEFT JOIN "FechamentosCaixa" fc ON fc."CalendarioRefeicaoId" = c."Id"
         """;
@@ -60,6 +81,7 @@ public sealed class CalendarioQueries(string connectionString, ITenantAtual tena
     public async Task<IReadOnlyList<CalendarioRefeicaoViewModel>> ListarAsync(
         DateOnly? inicio,
         DateOnly? fim,
+        int? estudanteId,
         CancellationToken cancellationToken = default)
     {
         // As datas vão como texto ISO e o PostgreSQL converte para date: evita a
@@ -80,31 +102,53 @@ public sealed class CalendarioQueries(string connectionString, ITenantAtual tena
             + "\nORDER BY c.\"Data\", c.\"TurnoId\"";
 
         await using var conexao = new NpgsqlConnection(connectionString);
-        var linhas = await conexao.QueryAsync<Linha>(new CommandDefinition(
+        var linhas = (await conexao.QueryAsync<Linha>(new CommandDefinition(
             sql,
             new
             {
                 tenantId = tenantAtual.Obrigatorio(),
                 inicio = inicio?.ToString("yyyy-MM-dd"),
-                fim = fim?.ToString("yyyy-MM-dd")
+                fim = fim?.ToString("yyyy-MM-dd"),
+                // Sem estudante, nenhuma reserva bate (Ids começam em 1).
+                estudanteId = estudanteId ?? 0
             },
-            cancellationToken: cancellationToken));
+            cancellationToken: cancellationToken))).ToList();
 
-        return linhas.Select(Mapear).ToList();
+        var pratos = await PratosAsync(conexao, linhas, cancellationToken);
+        return linhas.Select(l => Mapear(l, pratos)).ToList();
     }
 
-    public async Task<CalendarioRefeicaoViewModel?> ObterPorIdAsync(int id, CancellationToken cancellationToken = default)
+    public async Task<CalendarioRefeicaoViewModel?> ObterPorIdAsync(
+        int id,
+        int? estudanteId,
+        CancellationToken cancellationToken = default)
     {
         await using var conexao = new NpgsqlConnection(connectionString);
         var linha = await conexao.QuerySingleOrDefaultAsync<Linha>(new CommandDefinition(
             SqlBase + "\nWHERE c.\"Id\" = @id AND c.\"TenantId\" = @tenantId",
-            new { id, tenantId = tenantAtual.Obrigatorio() },
+            new { id, tenantId = tenantAtual.Obrigatorio(), estudanteId = estudanteId ?? 0 },
             cancellationToken: cancellationToken));
+        if (linha is null)
+        {
+            return null;
+        }
 
-        return linha is null ? null : Mapear(linha);
+        var pratos = await PratosAsync(conexao, [linha], cancellationToken);
+        return Mapear(linha, pratos);
     }
 
-    private static CalendarioRefeicaoViewModel Mapear(Linha linha) =>
+    private static Task<IReadOnlyDictionary<int, IReadOnlyList<PratoDoCardapioViewModel>>> PratosAsync(
+        NpgsqlConnection conexao,
+        IEnumerable<Linha> linhas,
+        CancellationToken cancellationToken) =>
+        PratoQueries.PratosDosCardapiosAsync(
+            conexao,
+            linhas.Where(l => l.CardapioId is not null).Select(l => l.CardapioId!.Value).Distinct().ToArray(),
+            cancellationToken);
+
+    private static CalendarioRefeicaoViewModel Mapear(
+        Linha linha,
+        IReadOnlyDictionary<int, IReadOnlyList<PratoDoCardapioViewModel>> pratos) =>
         new(
             linha.Id,
             DateOnly.FromDateTime(linha.Data),
@@ -113,13 +157,13 @@ public sealed class CalendarioQueries(string connectionString, ITenantAtual tena
             TimeOnly.FromTimeSpan(linha.Fechamento),
             linha.Observacoes,
             // Sem linha na tabela do LEFT JOIN, as colunas dela chegam nulas.
-            linha.Itens is null
+            linha.CardapioId is null
                 ? null
-                : new CardapioViewModel(
-                    linha.Itens,
-                    linha.CategoriaNutricional!,
-                    linha.PrecoSubsidiado!.Value,
-                    linha.PrecoIntegral!.Value),
+                : new CardapioDoDiaViewModel(
+                    linha.CardapioId.Value,
+                    linha.CardapioNome!,
+                    pratos.TryGetValue(linha.CardapioId.Value, out var lista) ? lista : [],
+                    linha.CategoriaNutricional!),
             linha.QuantidadeProduzida is null
                 ? null
                 : new ProducaoViewModel(linha.QuantidadeProduzida.Value, linha.ObservacoesProducao),
@@ -128,7 +172,11 @@ public sealed class CalendarioQueries(string connectionString, ITenantAtual tena
                 : new FechamentoCaixaViewModel(
                     linha.ValorDinheiro.Value,
                     linha.ValorPix!.Value,
-                    linha.ValorDinheiro.Value + linha.ValorPix!.Value));
+                    linha.ValorDinheiro.Value + linha.ValorPix!.Value),
+            linha.CardapioTravado,
+            linha.CardapioTravado || linha.QuantidadeProduzida is not null || linha.ValorDinheiro is not null,
+            linha.Reservas,
+            linha.Reservada);
 
     /// <summary>Formato bruto do Npgsql: date chega como DateTime e time como TimeSpan.</summary>
     private sealed class Linha
@@ -139,13 +187,15 @@ public sealed class CalendarioQueries(string connectionString, ITenantAtual tena
         public TimeSpan Abertura { get; init; }
         public TimeSpan Fechamento { get; init; }
         public string? Observacoes { get; init; }
-        public string? Itens { get; init; }
+        public int? CardapioId { get; init; }
+        public string? CardapioNome { get; init; }
         public string? CategoriaNutricional { get; init; }
-        public decimal? PrecoSubsidiado { get; init; }
-        public decimal? PrecoIntegral { get; init; }
         public int? QuantidadeProduzida { get; init; }
         public string? ObservacoesProducao { get; init; }
         public decimal? ValorDinheiro { get; init; }
         public decimal? ValorPix { get; init; }
+        public bool CardapioTravado { get; init; }
+        public int Reservas { get; init; }
+        public bool Reservada { get; init; }
     }
 }

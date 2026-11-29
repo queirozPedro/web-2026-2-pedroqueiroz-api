@@ -5,6 +5,8 @@ using FluentResults;
 using FluentValidation;
 using MediatR;
 
+using CumbucaSaas.API.Observabilidade;
+
 namespace CumbucaSaas.API.Commands;
 
 /// <summary>
@@ -31,7 +33,8 @@ public sealed class CadastrarFuncionarioCommandValidator : AbstractValidator<Cad
 
 public sealed class CadastrarFuncionarioCommandHandler(
     IUsuarioRepository usuarios,
-    IProvedorIdentidade provedor)
+    IProvedorIdentidade provedor,
+    ILogger<CadastrarFuncionarioCommandHandler> logger)
     : IRequestHandler<CadastrarFuncionarioCommand, Result<int>>
 {
     public async Task<Result<int>> Handle(CadastrarFuncionarioCommand command, CancellationToken cancellationToken)
@@ -57,11 +60,18 @@ public sealed class CadastrarFuncionarioCommandHandler(
                 Tenant.PadraoId, criado.Value.Sub, email, nome, command.DataNascimento, HoraLocal.Hoje, DateTime.UtcNow));
             await usuarios.UnitOfWork.SaveEntitiesAsync(cancellationToken);
 
+            logger.LogInformation(
+                EventosLog.FuncionarioCadastrado,
+                "Funcionário cadastrado: usuário {UsuarioId} no tenant {TenantId}, conta {NomeUsuario} no Cognito.",
+                usuario.Id, usuario.TenantId, criado.Value.NomeUsuario);
             return Result.Ok(usuario.Id);
         }
-        catch
+        catch (Exception erro)
         {
             // Sem o Usuario no banco, a conta no Cognito não deve ficar para trás.
+            logger.LogWarning(
+                "Funcionário criado no Cognito ({NomeUsuario}) mas não gravado no banco ({TipoErro}); desfazendo a conta.",
+                criado.Value.NomeUsuario, erro.GetType().Name);
             await provedor.RemoverUsuarioAsync(criado.Value.NomeUsuario, cancellationToken);
             throw;
         }

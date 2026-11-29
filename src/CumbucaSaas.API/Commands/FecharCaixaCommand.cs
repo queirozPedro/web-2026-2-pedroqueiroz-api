@@ -8,7 +8,7 @@ namespace CumbucaSaas.API.Commands;
 
 /// <summary>
 /// Funcionário fecha o caixa do turno com o valor contado em dinheiro e o recebido
-/// via Pix (cria ou corrige). O turno precisa ter cardápio.
+/// via Pix (cria ou corrige). O turno precisa ter cardápio atribuído.
 /// </summary>
 public sealed record FecharCaixaCommand(
     int CalendarioRefeicaoId,
@@ -42,9 +42,10 @@ public sealed class FecharCaixaCommandHandler(
         }
 
         // Mesma regra do domínio, devolvida como 409 em vez de exceção.
-        if (calendario.Cardapio is null)
+        if (calendario.CardapioId is null)
         {
-            return Result.Fail<Unit>(new ConflitoError("Defina o cardápio do turno antes de fechar o caixa."));
+            return Result.Fail<Unit>(new ConflitoError(
+                "Atribua o cardápio do turno no calendário antes de fechar o caixa."));
         }
 
         calendario.FecharCaixa(command.ValorDinheiro, command.ValorPix);

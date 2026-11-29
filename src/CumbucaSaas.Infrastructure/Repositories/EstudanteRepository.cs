@@ -16,8 +16,8 @@ internal sealed class EstudanteRepository(CumbucaDbContext context) : IEstudante
     public Task<Estudante?> ObterPorEmailAsync(string email, CancellationToken cancellationToken = default) =>
         context.Estudantes.FirstOrDefaultAsync(e => e.Email == email, cancellationToken);
 
-    public Task<bool> ExisteMatriculaAsync(string matricula, CancellationToken cancellationToken = default) =>
-        context.Estudantes.AnyAsync(e => e.Matricula == matricula, cancellationToken);
+    public Task<bool> ExisteMatriculaAsync(string matricula, int? ignorarId = null, CancellationToken cancellationToken = default) =>
+        context.Estudantes.AnyAsync(e => e.Matricula == matricula && (ignorarId == null || e.Id != ignorarId), cancellationToken);
 
     public Task<bool> ExisteEmailAsync(string email, CancellationToken cancellationToken = default) =>
         context.Estudantes.AnyAsync(e => e.Email == email, cancellationToken);

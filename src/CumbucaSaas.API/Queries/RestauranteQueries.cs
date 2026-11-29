@@ -1,18 +1,20 @@
 using CumbucaSaas.API.PerfilUsuario;
-using CumbucaSaas.Domain.Aggregates.CalendarioAggregate;
-using CumbucaSaas.Domain.SeedWork;
 using CumbucaSaas.Infrastructure;
 using Dapper;
 using Npgsql;
 
 namespace CumbucaSaas.API.Queries;
 
-/// <summary>Turno servido num dia da semana (0 = domingo ... 6 = sábado). Turno: "almoco" ou "janta".</summary>
-public sealed record HorarioFuncionamentoViewModel(int DiaSemana, string Turno, TimeOnly Abertura, TimeOnly Fechamento);
+/// <summary>Horário e preços (R$) de um turno, iguais todos os dias. Preços nulos = não configurados.</summary>
+public sealed record TurnoRestauranteViewModel(
+    TimeOnly Abertura,
+    TimeOnly Fechamento,
+    decimal? PrecoAluno,
+    decimal? PrecoVisitante);
 
 /// <summary>
 /// Restaurante (tenant) do usuário logado. FotoUrl é um link temporário (1 hora) para a foto
-/// no S3, ou nulo sem foto. Dia da semana sem horário = fechado.
+/// no S3, ou nulo sem foto.
 /// </summary>
 public sealed record RestauranteViewModel(
     int Id,
@@ -24,7 +26,8 @@ public sealed record RestauranteViewModel(
     string CorPrincipal,
     string CorSecundaria,
     string? FotoUrl,
-    IReadOnlyList<HorarioFuncionamentoViewModel> Horarios);
+    TurnoRestauranteViewModel Almoco,
+    TurnoRestauranteViewModel Janta);
 
 public interface IRestauranteQueries
 {
@@ -39,33 +42,20 @@ public sealed class RestauranteQueries(string connectionString, ITenantAtual ten
     {
         const string sql = """
             SELECT t."Id", t."Nome", t."NomeResponsavel", t."Endereco", t."Cidade", t."Uf",
-                   t."CorPrincipal", t."CorSecundaria", t."FotoChave"
+                   t."CorPrincipal", t."CorSecundaria", t."FotoChave",
+                   t."AlmocoAbertura", t."AlmocoFechamento", t."AlmocoPrecoAluno", t."AlmocoPrecoVisitante",
+                   t."JantaAbertura", t."JantaFechamento", t."JantaPrecoAluno", t."JantaPrecoVisitante"
             FROM "Tenants" t
-            WHERE t."Id" = @tenantId;
-
-            SELECT h."DiaSemana", h."TurnoId", h."Abertura", h."Fechamento"
-            FROM "HorariosFuncionamento" h
-            WHERE h."TenantId" = @tenantId
-            ORDER BY h."DiaSemana", h."TurnoId";
+            WHERE t."Id" = @tenantId
             """;
 
         await using var conexao = new NpgsqlConnection(connectionString);
-        using var leitura = await conexao.QueryMultipleAsync(new CommandDefinition(
+        var tenant = await conexao.QuerySingleOrDefaultAsync<Linha>(new CommandDefinition(
             sql, new { tenantId = tenantAtual.Obrigatorio() }, cancellationToken: cancellationToken));
-
-        var tenant = await leitura.ReadSingleOrDefaultAsync<Linha>();
         if (tenant is null)
         {
             return null;
         }
-
-        var horarios = (await leitura.ReadAsync<LinhaHorario>())
-            .Select(h => new HorarioFuncionamentoViewModel(
-                h.DiaSemana,
-                Enumeration.FromValue<Turno>(h.TurnoId).Name,
-                TimeOnly.FromTimeSpan(h.Abertura),
-                TimeOnly.FromTimeSpan(h.Fechamento)))
-            .ToList();
 
         return new RestauranteViewModel(
             tenant.Id,
@@ -77,7 +67,16 @@ public sealed class RestauranteQueries(string connectionString, ITenantAtual ten
             tenant.CorPrincipal.Trim(),
             tenant.CorSecundaria.Trim(),
             tenant.FotoChave is null ? null : await fotos.LinkTemporarioAsync(tenant.FotoChave),
-            horarios);
+            new TurnoRestauranteViewModel(
+                TimeOnly.FromTimeSpan(tenant.AlmocoAbertura),
+                TimeOnly.FromTimeSpan(tenant.AlmocoFechamento),
+                tenant.AlmocoPrecoAluno,
+                tenant.AlmocoPrecoVisitante),
+            new TurnoRestauranteViewModel(
+                TimeOnly.FromTimeSpan(tenant.JantaAbertura),
+                TimeOnly.FromTimeSpan(tenant.JantaFechamento),
+                tenant.JantaPrecoAluno,
+                tenant.JantaPrecoVisitante));
     }
 
     private sealed class Linha
@@ -91,14 +90,15 @@ public sealed class RestauranteQueries(string connectionString, ITenantAtual ten
         public string CorPrincipal { get; init; } = "";
         public string CorSecundaria { get; init; } = "";
         public string? FotoChave { get; init; }
-    }
 
-    /// <summary>Formato bruto do Npgsql: time chega como TimeSpan.</summary>
-    private sealed class LinhaHorario
-    {
-        public int DiaSemana { get; init; }
-        public int TurnoId { get; init; }
-        public TimeSpan Abertura { get; init; }
-        public TimeSpan Fechamento { get; init; }
+        // time chega como TimeSpan.
+        public TimeSpan AlmocoAbertura { get; init; }
+        public TimeSpan AlmocoFechamento { get; init; }
+        public decimal? AlmocoPrecoAluno { get; init; }
+        public decimal? AlmocoPrecoVisitante { get; init; }
+        public TimeSpan JantaAbertura { get; init; }
+        public TimeSpan JantaFechamento { get; init; }
+        public decimal? JantaPrecoAluno { get; init; }
+        public decimal? JantaPrecoVisitante { get; init; }
     }
 }

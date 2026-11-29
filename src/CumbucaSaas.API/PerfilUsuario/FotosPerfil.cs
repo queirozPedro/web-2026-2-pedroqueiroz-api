@@ -1,5 +1,6 @@
 using Amazon.S3;
 using Amazon.S3.Model;
+using CumbucaSaas.API.Observabilidade;
 using Microsoft.Extensions.Options;
 
 namespace CumbucaSaas.API.PerfilUsuario;
@@ -38,16 +39,33 @@ internal sealed class S3FotosPerfil(
         var extensao = PerfilOptions.TiposFoto[contentType];
         var chave = $"{pasta}/foto-{DateTime.UtcNow:yyyyMMddHHmmss}.{extensao}";
 
-        await s3.PutObjectAsync(
-            new PutObjectRequest
-            {
-                BucketName = Bucket,
-                Key = chave,
-                InputStream = conteudo,
-                ContentType = contentType
-            },
-            cancellationToken);
+        try
+        {
+            await s3.PutObjectAsync(
+                new PutObjectRequest
+                {
+                    BucketName = Bucket,
+                    Key = chave,
+                    InputStream = conteudo,
+                    ContentType = contentType
+                },
+                cancellationToken);
+        }
+        catch (AmazonS3Exception ex)
+        {
+            // Bucket inexistente, sem permissão (LabRole), credencial vencida no Visual Studio...
+            logger.LogError(
+                EventosLog.S3Falha,
+                ex,
+                "S3 recusou o envio da foto para {Bucket}/{Chave}: {CodigoErro} (HTTP {StatusHttp}).",
+                Bucket, chave, ex.ErrorCode, (int)ex.StatusCode);
+            throw;
+        }
 
+        logger.LogInformation(
+            EventosLog.S3FotoEnviada,
+            "Foto enviada ao S3: {Bucket}/{Chave} ({ContentType}).",
+            Bucket, chave, contentType);
         return chave;
     }
 
@@ -59,7 +77,12 @@ internal sealed class S3FotosPerfil(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Não foi possível apagar a foto {Chave} do bucket.", chave);
+            // Não quebra a requisição: a foto antiga só ocupa espaço. Dá para apagar pelo console.
+            logger.LogWarning(
+                EventosLog.S3FotoNaoApagada,
+                ex,
+                "Foto antiga {Chave} não foi apagada do bucket {Bucket} (sobra no S3, sem efeito para o usuário).",
+                chave, Bucket);
         }
     }
 

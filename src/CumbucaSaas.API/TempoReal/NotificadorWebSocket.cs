@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Net.WebSockets;
+using CumbucaSaas.API.Observabilidade;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 
@@ -21,7 +23,8 @@ public interface INotificadorTempoReal
 /// <summary>
 /// Conecta na WebSocket API como cliente e manda {"action":"broadcast"}; a Lambda
 /// do WebSocket repassa a mensagem para todas as conexões abertas.
-/// Falhas só vão para o log: a notificação não pode desfazer o command.
+/// Falhas só vão para o log (Warning, EventId 4031): a notificação não pode desfazer o
+/// command, que já foi gravado. Sucesso fica em Debug, com o tempo gasto.
 /// </summary>
 public sealed class NotificadorWebSocket(IOptions<TempoRealOptions> options, ILogger<NotificadorWebSocket> logger)
     : INotificadorTempoReal
@@ -33,8 +36,11 @@ public sealed class NotificadorWebSocket(IOptions<TempoRealOptions> options, ILo
         var url = options.Value.WebSocketUrl;
         if (string.IsNullOrWhiteSpace(url))
         {
+            logger.LogDebug(EventosLog.WebSocketDesligado, "Tempo real desligado (TempoReal:WebSocketUrl vazio); '{Tipo}' não enviado.", tipo);
             return;
         }
+
+        var cronometro = Stopwatch.StartNew();
 
         using var limite = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limite.CancelAfter(TempoLimite);
@@ -51,10 +57,22 @@ public sealed class NotificadorWebSocket(IOptions<TempoRealOptions> options, ILo
             });
             await socket.SendAsync(new ArraySegment<byte>(corpo), WebSocketMessageType.Text, endOfMessage: true, limite.Token);
             await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "ok", limite.Token);
+
+            logger.LogDebug(
+                EventosLog.WebSocketEnviado,
+                "Notificação '{Tipo}' enviada ao WebSocket em {DuracaoMs} ms.",
+                tipo, cronometro.ElapsedMilliseconds);
         }
-        catch (Exception erro) when (erro is WebSocketException or OperationCanceledException or UriFormatException)
+        catch (Exception erro) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(erro, "Não foi possível notificar o WebSocket ({Tipo}).", tipo);
+            // Qualquer falha (URL errada, stage removido, tempo esgotado em 5 s, rede da Lambda)
+            // cai aqui: o dado já foi gravado, só os outros fronts não recarregam sozinhos.
+            var motivo = erro is OperationCanceledException ? $"sem resposta em {TempoLimite.TotalSeconds:0} s" : erro.Message;
+            logger.LogWarning(
+                EventosLog.WebSocketFalha,
+                erro,
+                "Notificação em tempo real '{Tipo}' não enviada após {DuracaoMs} ms ({TipoErro}: {Motivo}). Os fronts só verão a mudança ao recarregar.",
+                tipo, cronometro.ElapsedMilliseconds, erro.GetType().Name, motivo);
         }
     }
 }

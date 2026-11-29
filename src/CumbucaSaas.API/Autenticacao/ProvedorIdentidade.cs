@@ -3,6 +3,7 @@ using Amazon.CognitoIdentityProvider.Model;
 using CumbucaSaas.API.Behaviors;
 using CumbucaSaas.API.Commands;
 using FluentResults;
+using CumbucaSaas.API.Observabilidade;
 using Microsoft.Extensions.Options;
 
 namespace CumbucaSaas.API.Autenticacao;
@@ -77,8 +78,23 @@ internal sealed class CognitoProvedorIdentidade(
         }
         catch (Exception ex) when (ex is UsernameExistsException or AliasExistsException)
         {
-            // AliasExists: outro usuário do pool já tem este e-mail verificado.
+            // AliasExists: outro usuário do pool já tem este e-mail verificado. Esperado (409),
+            // então só Information, sem a pilha.
+            logger.LogInformation(
+                EventosLog.CognitoFalha,
+                "Cadastro de funcionário recusado pelo Cognito: e-mail já usado por outra conta ({TipoErro}).",
+                ex.GetType().Name);
             return Result.Fail<ContaCriada>(new ConflitoError(EmailJaCadastrado));
+        }
+        catch (AmazonCognitoIdentityProviderException ex)
+        {
+            // Permissão (LabRole), User Pool errado, limite de requisições, credencial vencida...
+            logger.LogError(
+                EventosLog.CognitoFalha,
+                ex,
+                "Cognito falhou ao criar a conta de funcionário no User Pool {UserPoolId}: {CodigoErro} (HTTP {StatusHttp}).",
+                userPoolId, ex.ErrorCode, (int)ex.StatusCode);
+            throw;
         }
 
         try
@@ -97,13 +113,22 @@ internal sealed class CognitoProvedorIdentidade(
         catch (InvalidPasswordException ex)
         {
             await RemoverUsuarioAsync(nomeUsuario, cancellationToken);
-            logger.LogInformation(ex, "Senha recusada pela política do User Pool.");
+            // Esperado (400 para o usuário): a conta criada há pouco já foi removida.
+            logger.LogInformation(
+                EventosLog.CognitoFalha,
+                "Senha recusada pela política do User Pool; a conta {NomeUsuario} foi desfeita. Detalhe: {Motivo}",
+                nomeUsuario, ex.Message);
             return Result.Fail<ContaCriada>(new ValidacaoError(
                 "Senha",
                 "A senha não atende à política do Cognito: mínimo de 8 caracteres, com letra maiúscula, minúscula, número e símbolo."));
         }
-        catch
+        catch (Exception ex)
         {
+            logger.LogError(
+                EventosLog.CognitoFalha,
+                ex,
+                "Cognito falhou ao definir a senha da conta {NomeUsuario}; ela será removida.",
+                nomeUsuario);
             await RemoverUsuarioAsync(nomeUsuario, cancellationToken);
             throw;
         }
@@ -116,6 +141,10 @@ internal sealed class CognitoProvedorIdentidade(
             throw new InvalidOperationException("O Cognito não devolveu o sub do usuário criado.");
         }
 
+        logger.LogInformation(
+            EventosLog.CognitoContaCriada,
+            "Conta de funcionário criada no Cognito: {NomeUsuario} (sub {Sub}).",
+            nomeUsuario, sub);
         return Result.Ok(new ContaCriada(sub, nomeUsuario));
     }
 
@@ -130,8 +159,13 @@ internal sealed class CognitoProvedorIdentidade(
         }
         catch (Exception ex)
         {
-            // Não esconde o erro original; a conta órfã no Cognito fica registrada no log.
-            logger.LogError(ex, "Não foi possível remover do Cognito a conta {NomeUsuario} após falha no cadastro.", nomeUsuario);
+            // Não esconde o erro original. A conta ficou órfã no Cognito (existe lá, mas não no
+            // banco): apague pelo console do User Pool, buscando pelo nome de usuário do log.
+            logger.LogError(
+                EventosLog.CognitoContaOrfa,
+                ex,
+                "Conta órfã no Cognito: não foi possível remover {NomeUsuario} depois da falha no cadastro. Apague pelo console do User Pool {UserPoolId}.",
+                nomeUsuario, opcoes.Value.UserPoolId);
         }
     }
 }

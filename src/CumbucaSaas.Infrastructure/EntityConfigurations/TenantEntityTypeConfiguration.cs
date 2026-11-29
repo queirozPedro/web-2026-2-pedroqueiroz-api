@@ -1,14 +1,12 @@
-using CumbucaSaas.Domain.Aggregates.CalendarioAggregate;
 using CumbucaSaas.Domain.Aggregates.TenantAggregate;
-using CumbucaSaas.Domain.SeedWork;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CumbucaSaas.Infrastructure.EntityConfigurations;
 
 /// <summary>
-/// Tabelas "Tenants" e "HorariosFuncionamento" (parte do agregado), com o primeiro
-/// tenant e o seu horário gravados pela migration (HasData).
+/// Tabela "Tenants", com o horário e os preços do almoço e da janta em colunas próprias
+/// (AlmocoAbertura, JantaPrecoAluno...) e o primeiro tenant gravado pela migration (HasData).
 /// </summary>
 internal sealed class TenantEntityTypeConfiguration : IEntityTypeConfiguration<Tenant>
 {
@@ -40,43 +38,33 @@ internal sealed class TenantEntityTypeConfiguration : IEntityTypeConfiguration<T
             CorSecundaria = "#c2571e"
         });
 
-        // Um almoço e uma janta por dia da semana em cada tenant: a chave é tenant + dia + turno.
-        builder.OwnsMany(t => t.Horarios, horario =>
+        // Horário e preços do almoço e da janta, em colunas da própria tabela Tenants.
+        // Horário provisório (corrigir pela tela Restaurante); preços nulos até serem configurados.
+        ConfigurarTurno(builder, t => t.Almoco, "Almoco", new TimeOnly(11, 0), new TimeOnly(13, 30));
+        ConfigurarTurno(builder, t => t.Janta, "Janta", new TimeOnly(17, 0), new TimeOnly(19, 0));
+    }
+
+    private static void ConfigurarTurno(
+        EntityTypeBuilder<Tenant> builder,
+        System.Linq.Expressions.Expression<Func<Tenant, TurnoRestaurante?>> navegacao,
+        string prefixo,
+        TimeOnly abertura,
+        TimeOnly fechamento)
+    {
+        builder.OwnsOne(navegacao, turno =>
         {
-            horario.ToTable("HorariosFuncionamento");
-            horario.WithOwner().HasForeignKey("TenantId");
-            horario.HasKey("TenantId", nameof(HorarioFuncionamento.DiaSemana), nameof(HorarioFuncionamento.Turno));
+            turno.Property(t => t.Abertura).HasColumnName($"{prefixo}Abertura").IsRequired();
+            turno.Property(t => t.Fechamento).HasColumnName($"{prefixo}Fechamento").IsRequired();
+            turno.Property(t => t.PrecoAluno).HasColumnName($"{prefixo}PrecoAluno").HasPrecision(10, 2);
+            turno.Property(t => t.PrecoVisitante).HasColumnName($"{prefixo}PrecoVisitante").HasPrecision(10, 2);
 
-            horario.Property(h => h.DiaSemana).IsRequired();
-            horario.Property(h => h.Abertura).IsRequired();
-            horario.Property(h => h.Fechamento).IsRequired();
-            horario.Property(h => h.Turno)
-                .HasColumnName("TurnoId")
-                .HasConversion(t => t.Id, id => Enumeration.FromValue<Turno>(id))
-                .IsRequired();
-
-            // Horário provisório: segunda a sexta, almoço e janta (corrigir pela tela Restaurante).
-            horario.HasData(
-                Enumerable.Range((int)DayOfWeek.Monday, 5).SelectMany(dia => new object[]
-                {
-                    new
-                    {
-                        TenantId = Tenant.PadraoId,
-                        DiaSemana = (DayOfWeek)dia,
-                        Turno = Turno.Almoco,
-                        Abertura = new TimeOnly(11, 0),
-                        Fechamento = new TimeOnly(13, 30)
-                    },
-                    new
-                    {
-                        TenantId = Tenant.PadraoId,
-                        DiaSemana = (DayOfWeek)dia,
-                        Turno = Turno.Janta,
-                        Abertura = new TimeOnly(17, 0),
-                        Fechamento = new TimeOnly(19, 0)
-                    }
-                }).ToArray());
+            turno.HasData(new
+            {
+                TenantId = Tenant.PadraoId,
+                Abertura = abertura,
+                Fechamento = fechamento
+            });
         });
-        builder.Navigation(t => t.Horarios).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.Navigation(navegacao).IsRequired();
     }
 }

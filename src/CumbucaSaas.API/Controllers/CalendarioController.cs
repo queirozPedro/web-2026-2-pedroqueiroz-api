@@ -7,7 +7,10 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CumbucaSaas.API.Controllers;
 
-/// <summary>Calendário de refeições: turnos (almoço/janta) de cada dia e seus cardápios.</summary>
+/// <summary>
+/// Calendário do restaurante: em cada dia, o almoço e a janta com o cardápio atribuído, mais
+/// produção, caixa e reservas. Todos leem; o funcionário altera e o estudante reserva.
+/// </summary>
 [ApiController]
 [Authorize]
 [Route("api/calendario")]
@@ -20,7 +23,7 @@ public sealed class CalendarioController(IMediator mediator, ICalendarioQueries 
         [FromQuery] DateOnly? inicio,
         [FromQuery] DateOnly? fim,
         CancellationToken cancellationToken) =>
-        Ok(await queries.ListarAsync(inicio, fim, cancellationToken));
+        Ok(await queries.ListarAsync(inicio, fim, EstudanteLogado(), cancellationToken));
 
     /// <summary>
     /// Turnos de um dia (ex.: /api/calendario/dia/2026-11-16), para o cardápio do dia.
@@ -31,14 +34,14 @@ public sealed class CalendarioController(IMediator mediator, ICalendarioQueries 
     public async Task<ActionResult<IReadOnlyList<CalendarioRefeicaoViewModel>>> ListarDoDia(
         DateOnly data,
         CancellationToken cancellationToken) =>
-        Ok(await queries.ListarAsync(data, data, cancellationToken));
+        Ok(await queries.ListarAsync(data, data, EstudanteLogado(), cancellationToken));
 
     [HttpGet("{id:int}")]
     [ProducesResponseType<CalendarioRefeicaoViewModel>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CalendarioRefeicaoViewModel>> Obter(int id, CancellationToken cancellationToken)
     {
-        var calendario = await queries.ObterPorIdAsync(id, cancellationToken);
+        var calendario = await queries.ObterPorIdAsync(id, EstudanteLogado(), cancellationToken);
         return calendario is null ? NotFound() : Ok(calendario);
     }
 
@@ -51,22 +54,7 @@ public sealed class CalendarioController(IMediator mediator, ICalendarioQueries 
         TimeOnly Fechamento,
         string? Observacoes);
 
-    [Authorize(Policy = Perfis.Funcionario)]
-    [HttpPost]
-    [ProducesResponseType<CriadoResponse>(StatusCodes.Status201Created)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Criar(CalendarioRefeicaoRequest request, CancellationToken cancellationToken)
-    {
-        var resultado = await mediator.Send(
-            new CriarCalendarioRefeicaoCommand(
-                request.Data, request.Turno, request.Abertura, request.Fechamento, request.Observacoes),
-            cancellationToken);
-
-        return this.ParaResposta(resultado, () =>
-            CreatedAtAction(nameof(Obter), new { id = resultado.Value }, new CriadoResponse(resultado.Value)));
-    }
-
+    /// <summary>Ajusta data, turno, horário ou observações de uma refeição (só pelo Swagger).</summary>
     [Authorize(Policy = Perfis.Funcionario)]
     [HttpPut("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -86,40 +74,79 @@ public sealed class CalendarioController(IMediator mediator, ICalendarioQueries 
         return this.ParaResposta(resultado, NoContent);
     }
 
-    /// <summary>Remove o turno. Com produção ou caixa registrados, devolve 409.</summary>
-    [Authorize(Policy = Perfis.Funcionario)]
-    [HttpDelete("{id:int}")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Remover(int id, CancellationToken cancellationToken)
-    {
-        var resultado = await mediator.Send(new RemoverCalendarioRefeicaoCommand(id), cancellationToken);
-        return this.ParaResposta(resultado, NoContent);
-    }
+    /// <param name="CardapioId">Cardápio do mesmo turno (GET /api/cardapios?turno=...).</param>
+    public sealed record AtribuirCardapioRequest(int CardapioId);
 
-    public sealed record CardapioRequest(
-        string Itens,
-        string CategoriaNutricional,
-        decimal PrecoSubsidiado,
-        decimal PrecoIntegral);
-
-    /// <summary>Cria ou substitui o cardápio do turno.</summary>
+    /// <summary>
+    /// Atribui o cardápio ao dia (ex.: PUT /api/calendario/2026-11-25/almoco). Sem refeição
+    /// nesse dia e turno, ela é criada com o horário do restaurante; com, o cardápio é trocado
+    /// (409 se ela já tiver consumo ou feedback). Devolve a refeição.
+    /// </summary>
     [Authorize(Policy = Perfis.Funcionario)]
-    [HttpPut("{id:int}/cardapio")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [HttpPut("{data}/{turno}")]
+    [ProducesResponseType<CalendarioRefeicaoViewModel>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> DefinirCardapio(
-        int id,
-        CardapioRequest request,
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> AtribuirCardapio(
+        DateOnly data,
+        string turno,
+        AtribuirCardapioRequest request,
+        CancellationToken cancellationToken)
+    {
+        var resultado = await mediator.Send(new AtribuirCardapioCommand(data, turno, request.CardapioId), cancellationToken);
+
+        return resultado.IsFailed
+            ? this.ParaResposta(resultado, NoContent)
+            : Ok(await queries.ObterPorIdAsync(resultado.Value, estudanteId: null, cancellationToken));
+    }
+
+    /// <param name="Turno">"almoco" ou "janta".</param>
+    /// <param name="DiasDaSemana">0 = domingo ... 6 = sábado. Ex.: [1,2,3,4,5] para os dias úteis.</param>
+    /// <param name="Substituir">Troca o cardápio dos dias que já têm outro (menos os que têm consumo ou feedback).</param>
+    public sealed record AtribuirCardapioPeriodoRequest(
+        DateOnly Inicio,
+        DateOnly Fim,
+        string Turno,
+        int CardapioId,
+        IReadOnlyList<int>? DiasDaSemana,
+        bool Substituir);
+
+    /// <summary>
+    /// Atribui o cardápio a todos os dias do período (até 120 dias) nos dias da semana
+    /// escolhidos. Dias fechados ficam de fora e dias com outro cardápio só mudam com
+    /// <c>substituir</c>. Devolve quantos foram atribuídos e os dias que ficaram de fora.
+    /// </summary>
+    [Authorize(Policy = Perfis.Funcionario)]
+    [HttpPost("periodo")]
+    [ProducesResponseType<ResultadoPeriodo>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> AtribuirCardapioPeriodo(
+        AtribuirCardapioPeriodoRequest request,
         CancellationToken cancellationToken)
     {
         var resultado = await mediator.Send(
-            new DefinirCardapioCommand(
-                id, request.Itens, request.CategoriaNutricional, request.PrecoSubsidiado, request.PrecoIntegral),
+            new AtribuirCardapioPeriodoCommand(
+                request.Inicio, request.Fim, request.Turno, request.CardapioId,
+                request.DiasDaSemana ?? [], request.Substituir),
             cancellationToken);
 
+        return resultado.IsFailed ? this.ParaResposta(resultado, NoContent) : Ok(resultado.Value);
+    }
+
+    /// <summary>
+    /// Tira o cardápio do dia (a refeição sai do calendário). 409 se já houver produção,
+    /// caixa, consumo ou feedback.
+    /// </summary>
+    [Authorize(Policy = Perfis.Funcionario)]
+    [HttpDelete("{data}/{turno}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> TirarCardapio(DateOnly data, string turno, CancellationToken cancellationToken)
+    {
+        var resultado = await mediator.Send(new TirarCardapioCommand(data, turno), cancellationToken);
         return this.ParaResposta(resultado, NoContent);
     }
 
@@ -145,7 +172,7 @@ public sealed class CalendarioController(IMediator mediator, ICalendarioQueries 
 
     public sealed record CaixaRequest(decimal ValorDinheiro, decimal ValorPix);
 
-    /// <summary>Fecha (ou corrige) o caixa do turno. Exige cardápio cadastrado (senão 409).</summary>
+    /// <summary>Fecha (ou corrige) o caixa do turno. Exige cardápio atribuído (senão 409).</summary>
     [Authorize(Policy = Perfis.Funcionario)]
     [HttpPut("{id:int}/caixa")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -163,4 +190,55 @@ public sealed class CalendarioController(IMediator mediator, ICalendarioQueries 
 
         return this.ParaResposta(resultado, NoContent);
     }
+
+    /// <summary>
+    /// O estudante logado avisa que vai comer nesta refeição (até a abertura do turno).
+    /// Repetir não dá erro. Devolve a refeição atualizada.
+    /// </summary>
+    [Authorize(Policy = Perfis.Estudante)]
+    [HttpPut("{id:int}/reserva")]
+    [ProducesResponseType<CalendarioRefeicaoViewModel>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Reservar(int id, CancellationToken cancellationToken)
+    {
+        if (EstudanteLogado() is not { } estudanteId)
+        {
+            return SemCadastroNoRu();
+        }
+
+        var resultado = await mediator.Send(new ReservarRefeicaoCommand(estudanteId, id), cancellationToken);
+        return resultado.IsFailed
+            ? this.ParaResposta(resultado, NoContent)
+            : Ok(await queries.ObterPorIdAsync(id, estudanteId, cancellationToken));
+    }
+
+    /// <summary>O estudante logado cancela a reserva (até a abertura do turno). Devolve a refeição atualizada.</summary>
+    [Authorize(Policy = Perfis.Estudante)]
+    [HttpDelete("{id:int}/reserva")]
+    [ProducesResponseType<CalendarioRefeicaoViewModel>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CancelarReserva(int id, CancellationToken cancellationToken)
+    {
+        if (EstudanteLogado() is not { } estudanteId)
+        {
+            return SemCadastroNoRu();
+        }
+
+        var resultado = await mediator.Send(new CancelarReservaCommand(estudanteId, id), cancellationToken);
+        return resultado.IsFailed
+            ? this.ParaResposta(resultado, NoContent)
+            : Ok(await queries.ObterPorIdAsync(id, estudanteId, cancellationToken));
+    }
+
+    /// <summary>Id do Estudante ligado ao usuário logado (só estudantes com cadastro no RU).</summary>
+    private int? EstudanteLogado() =>
+        int.TryParse(User.FindFirst(Perfis.ClaimEstudanteId)?.Value, out var id) ? id : null;
+
+    private ObjectResult SemCadastroNoRu() =>
+        Problem(
+            detail: "Informe sua matrícula e seu curso em Meu perfil para usar esta função.",
+            statusCode: StatusCodes.Status409Conflict,
+            title: "Conflito");
 }
