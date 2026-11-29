@@ -151,6 +151,11 @@ public static class ObservabilidadeExtensions
             Faltando("TempoReal:WebSocketUrl", "os fronts não recebem as atualizações em tempo real.");
         }
 
+        if (gemini.Configurado && !app.Services.GetRequiredService<IOptions<ChatOptions>>().Value.Configurado)
+        {
+            Faltando("Chat:Tabela", "o chat funciona, mas a conversa não é guardada (some ao recarregar a página).");
+        }
+
         if (!gemini.Configurado)
         {
             Faltando("Gemini:ApiKey", "o chat do funcionário responde que o assistente não está configurado.");

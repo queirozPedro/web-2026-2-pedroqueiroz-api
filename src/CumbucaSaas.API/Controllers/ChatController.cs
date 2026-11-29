@@ -1,6 +1,7 @@
 using CumbucaSaas.API.Assistente;
 using CumbucaSaas.API.Autenticacao;
 using CumbucaSaas.API.Observabilidade;
+using CumbucaSaas.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -9,44 +10,74 @@ namespace CumbucaSaas.API.Controllers;
 
 /// <summary>
 /// Chat flutuante do funcionário com o assistente (Gemini), que consulta os dados do
-/// restaurante. Estudante não acessa (403).
+/// restaurante. Cada funcionário tem uma conversa, guardada no DynamoDB por
+/// <c>Chat:DiasRetencao</c> dias (30). Estudante não acessa (403).
 /// </summary>
 [ApiController]
 [Authorize(Policy = Perfis.Funcionario)]
 [Route("api/chat")]
 public sealed class ChatController(
     AssistenteService assistente,
-    IOptions<GeminiOptions> opcoes,
+    IHistoricoChat historico,
+    ITenantAtual tenantAtual,
+    IOptions<GeminiOptions> opcoesGemini,
+    IOptions<ChatOptions> opcoesChat,
     ILogger<ChatController> logger)
     : ControllerBase
 {
-    /// <param name="Papel">"usuario" ou "assistente".</param>
-    public sealed record MensagemRequest(string Papel, string Texto);
+    /// <summary>Mensagem da conversa. CriadaEm em UTC.</summary>
+    public sealed record MensagemViewModel(string Papel, string Texto, IReadOnlyList<string> Consultas, DateTime CriadaEm);
 
-    /// <param name="Mensagens">
-    /// Histórico da conversa, do mais antigo para o mais novo, terminando na pergunta do
-    /// usuário. Até 20 mensagens de até 2000 caracteres.
-    /// </param>
-    public sealed record ChatRequest(IReadOnlyList<MensagemRequest>? Mensagens);
+    /// <param name="Mensagens">Da mais antiga para a mais nova (as últimas 100 dos últimos 30 dias).</param>
+    /// <param name="DiasRetencao">Depois disso as mensagens são apagadas.</param>
+    /// <param name="Guardada">false: a tabela do chat não está configurada e nada é guardado.</param>
+    public sealed record ConversaViewModel(IReadOnlyList<MensagemViewModel> Mensagens, int DiasRetencao, bool Guardada);
+
+    /// <summary>A conversa do funcionário logado.</summary>
+    [HttpGet]
+    [ProducesResponseType<ConversaViewModel>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> Obter(CancellationToken cancellationToken)
+    {
+        var chat = opcoesChat.Value;
+        try
+        {
+            var mensagens = await historico.ListarAsync(Usuario(), Tenant(), chat.MensagensNaTela, cancellationToken);
+            return Ok(new ConversaViewModel(
+                mensagens.Select(Exibir).ToList(), chat.DiasRetencao, chat.Configurado));
+        }
+        catch (Amazon.DynamoDBv2.AmazonDynamoDBException)
+        {
+            // Já registrado no DynamoHistoricoChat com a dica.
+            return Indisponivel("Não foi possível carregar a conversa agora. Tente de novo em instantes.");
+        }
+    }
+
+    /// <param name="Pergunta">De 1 a 2000 caracteres.</param>
+    public sealed record PerguntaRequest(string? Pergunta);
+
+    /// <summary>Resposta do assistente. Guardada: false se a conversa não pôde ser gravada.</summary>
+    public sealed record RespostaViewModel(string Resposta, IReadOnlyList<string> Consultas, DateTime CriadaEm, bool Guardada);
 
     /// <summary>
-    /// Responde a última pergunta do histórico. 400 se o histórico for inválido; 503 se o
-    /// assistente não estiver configurado (sem Gemini:ApiKey) ou o Gemini falhar ou demorar.
+    /// Faz a pergunta com as últimas mensagens da conversa como contexto e grava a pergunta e a
+    /// resposta. 400 se a pergunta for inválida; 503 sem Gemini:ApiKey, ou se o Gemini falhar
+    /// ou demorar (nesse caso nada é gravado).
     /// </summary>
     [HttpPost]
-    [ProducesResponseType<RespostaChat>(StatusCodes.Status200OK)]
+    [ProducesResponseType<RespostaViewModel>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<IActionResult> Perguntar(ChatRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Perguntar(PerguntaRequest request, CancellationToken cancellationToken)
     {
-        var mensagens = request.Mensagens ?? [];
-        if (Invalido(mensagens) is { } erro)
+        var pergunta = request.Pergunta?.Trim() ?? "";
+        if (pergunta.Length is 0 or > AssistenteService.TextoTamanhoMaximo)
         {
-            ModelState.AddModelError(nameof(request.Mensagens), erro);
+            ModelState.AddModelError(nameof(request.Pergunta), $"A pergunta deve ter de 1 a {AssistenteService.TextoTamanhoMaximo} caracteres.");
             return ValidationProblem(ModelState);
         }
 
-        if (!opcoes.Value.Configurado)
+        if (!opcoesGemini.Value.Configurado)
         {
             logger.LogWarning(
                 EventosLog.AssistenteNaoConfigurado,
@@ -54,12 +85,31 @@ public sealed class ChatController(
             return Indisponivel("O assistente ainda não foi configurado. Fale com o administrador do sistema.");
         }
 
+        var usuario = Usuario();
+        var tenant = Tenant();
+        var perguntadaEm = DateTime.UtcNow;
+
+        // Contexto: as últimas mensagens guardadas. Sem o DynamoDB, segue sem contexto.
+        IReadOnlyList<MensagemSalva> anteriores;
         try
         {
-            var resposta = await assistente.ResponderAsync(
-                mensagens.Select(m => new MensagemChat(m.Papel, m.Texto.Trim())).ToList(),
-                cancellationToken);
-            return Ok(resposta);
+            anteriores = await historico.ListarAsync(usuario, tenant, opcoesChat.Value.MensagensNoContexto, cancellationToken);
+        }
+        catch (Amazon.DynamoDBv2.AmazonDynamoDBException)
+        {
+            anteriores = [];
+        }
+
+        var mensagens = anteriores
+            .Select(m => new MensagemChat(m.Papel, m.Texto))
+            .SkipWhile(m => m.Papel != "usuario") // o Gemini espera começar pelo usuário
+            .Append(new MensagemChat("usuario", pergunta))
+            .ToList();
+
+        RespostaChat resposta;
+        try
+        {
+            resposta = await assistente.ResponderAsync(mensagens, cancellationToken);
         }
         catch (GeminiException falha)
         {
@@ -73,35 +123,59 @@ public sealed class ChatController(
             logger.LogWarning(
                 EventosLog.AssistenteTempoEsgotado,
                 "Assistente passou de {Segundos} s sem responder.",
-                opcoes.Value.TempoLimiteSegundos);
+                opcoesGemini.Value.TempoLimiteSegundos);
             return Indisponivel("O assistente demorou demais. Tente uma pergunta mais específica (um dia ou um período menor).");
         }
+
+        var respondidaEm = DateTime.UtcNow;
+        var guardada = opcoesChat.Value.Configurado;
+        try
+        {
+            await historico.SalvarAsync(
+                usuario,
+                tenant,
+                [
+                    new MensagemSalva("usuario", pergunta, [], perguntadaEm),
+                    new MensagemSalva("assistente", resposta.Resposta, resposta.Consultas, respondidaEm)
+                ],
+                CancellationToken.None);
+        }
+        catch (Amazon.DynamoDBv2.AmazonDynamoDBException)
+        {
+            // A resposta chega ao funcionário mesmo assim; só não fica na conversa.
+            guardada = false;
+        }
+
+        return Ok(new RespostaViewModel(resposta.Resposta, resposta.Consultas, respondidaEm, guardada));
     }
 
-    private static string? Invalido(IReadOnlyList<MensagemRequest> mensagens)
+    /// <summary>Apaga a conversa do funcionário logado.</summary>
+    [HttpDelete]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> Limpar(CancellationToken cancellationToken)
     {
-        if (mensagens.Count == 0)
+        try
         {
-            return "Envie ao menos uma mensagem.";
+            var apagadas = await historico.LimparAsync(Usuario(), cancellationToken);
+            logger.LogInformation(
+                EventosLog.HistoricoChatLimpo,
+                "Funcionário apagou a própria conversa do chat ({Quantidade} mensagens).",
+                apagadas);
+            return NoContent();
         }
-
-        if (mensagens.Count > AssistenteService.MensagensMaximo)
+        catch (Amazon.DynamoDBv2.AmazonDynamoDBException)
         {
-            return $"Envie no máximo {AssistenteService.MensagensMaximo} mensagens do histórico.";
+            return Indisponivel("Não foi possível apagar a conversa agora. Tente de novo em instantes.");
         }
-
-        if (mensagens.Any(m => m.Papel is not ("usuario" or "assistente")))
-        {
-            return "O papel de cada mensagem deve ser \"usuario\" ou \"assistente\".";
-        }
-
-        if (mensagens.Any(m => string.IsNullOrWhiteSpace(m.Texto) || m.Texto.Length > AssistenteService.TextoTamanhoMaximo))
-        {
-            return $"Cada mensagem deve ter de 1 a {AssistenteService.TextoTamanhoMaximo} caracteres.";
-        }
-
-        return mensagens[^1].Papel == "usuario" ? null : "A última mensagem deve ser a pergunta do usuário.";
     }
+
+    /// <summary>O sub do Cognito: a mesma chave do perfil no DynamoDB.</summary>
+    private string Usuario() => User.FindFirst("sub")?.Value ?? "";
+
+    private int Tenant() => tenantAtual.TenantId ?? 0;
+
+    private static MensagemViewModel Exibir(MensagemSalva m) => new(m.Papel, m.Texto, m.Consultas, m.CriadaEm);
 
     private ObjectResult Indisponivel(string mensagem) =>
         Problem(detail: mensagem, statusCode: StatusCodes.Status503ServiceUnavailable, title: "Assistente indisponível");

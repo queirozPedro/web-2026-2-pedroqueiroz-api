@@ -75,7 +75,7 @@ Nome completo, e-mail, data de nascimento e senha, todos obrigatórios.
 | `POST/DELETE /api/dias-sem-funcionamento...` | funcionário |
 | `/api/cardapios...`, `/api/pratos...`, `GET /api/alergenos` | funcionário |
 | `GET /api/avisos` (vigentes) | qualquer usuário logado |
-| `POST /api/chat` (assistente) | funcionário |
+| `GET/POST/DELETE /api/chat` (assistente) | funcionário |
 | `GET /api/saude` | aberta (sem login) |
 | `GET /api/avisos/todos`, `GET/POST/PUT/DELETE /api/avisos/{id}` | funcionário |
 | `/api/estudantes...` | funcionário |
@@ -359,17 +359,32 @@ Tela "Meu perfil" no front (`/perfil`), para funcionário e estudante.
 Chat flutuante do funcionário (o estudante não vê o botão e recebe 403 na rota). Responde
 perguntas sobre os dados do restaurante ("qual foi o cardápio de ontem?", "quantas refeições
 servimos esta semana?").
-- O front manda o **histórico** a cada pergunta: `{ mensagens: [{ papel: "usuario"|"assistente",
-  texto }] }`, até 20 mensagens de até 2000 caracteres, terminando na pergunta. A API não guarda
-  a conversa (o front a deixa no `sessionStorage` da aba e apaga ao sair).
+- **Cada funcionário tem uma conversa**, guardada no DynamoDB (tabela `Chat:Tabela`, padrão
+  `pedroqueiroz-cumbuca-chat`): um item por mensagem, chave `usuario` (o `sub` do Cognito) +
+  `sk` (data e hora UTC), com `papel`, `texto`, `consultas`, `criadaEm`, `tenantId` e
+  `expiraEm`.
+- **Mensagens com mais de 30 dias são apagadas** (`Chat:DiasRetencao`): cada uma nasce com
+  `expiraEm` = criação + 30 dias e o **TTL** da tabela apaga sozinho. A leitura também ignora as
+  vencidas (o TTL pode levar até uns dois dias para apagar).
+- `GET /api/chat`: as últimas 100 mensagens dos últimos 30 dias (`{ mensagens, diasRetencao,
+  guardada }`). `POST /api/chat` `{ pergunta }` (até 2000 caracteres): a API manda ao Gemini as
+  **últimas 20 mensagens** como contexto + a pergunta, e grava a pergunta e a resposta. Se o
+  Gemini falhar, nada é gravado. `DELETE /api/chat`: o funcionário apaga a própria conversa.
+- Sem a tabela configurada, o chat funciona sem guardar (`guardada: false`); se o DynamoDB
+  falhar ao gravar, a resposta chega do mesmo jeito com `guardada: false`.
+- **Pelo WebSocket**: com a conexão aberta, o front manda `{"action":"chat","id","pergunta",
+  "token"}` (o ID token no corpo, nunca na URL). A Lambda do WebSocket responde `chat-digitando`
+  na hora, chama `POST /api/chat` com o token (as mesmas regras e permissões) e devolve
+  `chat-resposta` ou `chat-erro` **só para aquela conexão**. Sem conexão, o front usa o
+  `POST /api/chat` direto.
 - A API chama o **Gemini** (`Gemini:Modelo`, padrão `gemini-2.5-flash`) com *function calling*.
   As ferramentas são **só de leitura** e usam as queries da API, então ficam no **tenant do
   funcionário**: calendário (cardápio, pratos, alergênicos, reservas, produção, caixa),
   indicadores (produzido, servido, excedente, estudantes x externos, arrecadação), feedbacks
   (resumo, médias e os 40 mais recentes, **sem identificar o estudante**), cardápios, pratos,
   dias sem funcionamento, avisos e dados do restaurante (horários e preços).
-- Responde `{ resposta, consultas }` (markdown simples e as ferramentas usadas, que o front
-  mostra como "Consultou: ...").
+- Responde `{ resposta, consultas, criadaEm, guardada }` (markdown simples e as ferramentas
+  usadas, que o front mostra como "Consultou: ...").
 - Limites: até 5 rodadas de consultas e **25 s** no total (a HTTP API corta em 30 s). Período
   máximo por consulta: 62 dias no calendário, 186 nos indicadores.
 - Sem `Gemini:ApiKey` configurada, a rota responde **503** "assistente não configurado"; falha,

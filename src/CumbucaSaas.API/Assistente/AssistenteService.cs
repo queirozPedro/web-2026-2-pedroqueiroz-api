@@ -14,8 +14,8 @@ public sealed record MensagemChat(string Papel, string Texto);
 public sealed record RespostaChat(string Resposta, IReadOnlyList<string> Consultas);
 
 /// <summary>
-/// Assistente do funcionário (chat flutuante). O histórico vem inteiro do front a cada
-/// pergunta (a API não guarda conversa). Fluxo com o Gemini (function calling):
+/// Assistente do funcionário (chat flutuante). Recebe a pergunta com as últimas mensagens
+/// da conversa (que o ChatController lê do DynamoDB). Fluxo com o Gemini (function calling):
 /// <list type="number">
 /// <item>Manda as instruções, o histórico e as <see cref="FerramentasAssistente"/>.</item>
 /// <item>Se o modelo pedir consultas, a API executa (no tenant do funcionário) e devolve os
@@ -29,7 +29,6 @@ public sealed class AssistenteService(
     IOptions<GeminiOptions> opcoes,
     ILogger<AssistenteService> logger)
 {
-    public const int MensagensMaximo = 20;
     public const int TextoTamanhoMaximo = 2000;
 
     public async Task<RespostaChat> ResponderAsync(IReadOnlyList<MensagemChat> mensagens, CancellationToken cancellationToken)

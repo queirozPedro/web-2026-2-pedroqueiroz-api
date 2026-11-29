@@ -194,6 +194,9 @@ builder.Services.AddHttpClient<GeminiCliente>(cliente =>
 });
 builder.Services.AddScoped<FerramentasAssistente>();
 builder.Services.AddScoped<AssistenteService>();
+// Conversa de cada funcionário: tabela própria no DynamoDB, com TTL de Chat:DiasRetencao dias.
+builder.Services.Configure<ChatOptions>(builder.Configuration.GetSection(ChatOptions.Secao));
+builder.Services.AddScoped<IHistoricoChat, DynamoHistoricoChat>();
 
 // Avisa o front, pela WebSocket API, quando algum command muda os dados.
 builder.Services.Configure<TempoRealOptions>(builder.Configuration.GetSection(TempoRealOptions.Secao));

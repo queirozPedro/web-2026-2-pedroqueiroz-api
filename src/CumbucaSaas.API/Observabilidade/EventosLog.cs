@@ -66,6 +66,8 @@ public static class EventosLog
     public static readonly EventId AssistenteTempoEsgotado = new(6005, nameof(AssistenteTempoEsgotado));
     public static readonly EventId AssistenteLimiteRodadas = new(6006, nameof(AssistenteLimiteRodadas));
     public static readonly EventId AssistenteSemResposta = new(6007, nameof(AssistenteSemResposta));
+    public static readonly EventId HistoricoChatFalha = new(6010, nameof(HistoricoChatFalha));
+    public static readonly EventId HistoricoChatLimpo = new(6011, nameof(HistoricoChatLimpo));
 
     // 9xxx: inicialização
     public static readonly EventId ApiIniciada = new(9000, nameof(ApiIniciada));

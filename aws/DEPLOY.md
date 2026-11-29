@@ -36,7 +36,11 @@ Lambda → **Criar função** → *Criar do zero*
 Depois de criada:
 
 1. Aba **Código**: abra o `index.mjs`, apague tudo, cole o conteúdo de [`websocket/index.mjs`](websocket/index.mjs) → **Deploy**.
-2. **Configuração → Variáveis de ambiente → Editar** → `TABELA_CONEXOES` = `CumbucaConexoes`.
+2. **Configuração → Variáveis de ambiente → Editar** → `TABELA_CONEXOES` = `CumbucaConexoes` e
+   `API_URL` = endereço da HTTP API da `CumbucaApi`, sem barra no fim (ex.:
+   `https://o9mf2thgih.execute-api.us-east-1.amazonaws.com`; usado pela rota `chat`).
+3. **Configuração → Configuração geral → Editar** → Tempo limite `60` s (a rota `chat` espera o
+   assistente responder).
 
 ## 3. WebSocket API
 
@@ -44,7 +48,8 @@ API Gateway → **Criar API** → **WebSocket API** → *Criar*
 
 - Nome: `CumbucaWebSocket`
 - Expressão de seleção de rota: `request.body.action` (fica `$request.body.action`)
-- Rotas: marque **$connect**, **$disconnect**, **$default** e adicione a rota personalizada **broadcast**
+- Rotas: marque **$connect**, **$disconnect**, **$default** e adicione as rotas personalizadas
+  **broadcast** e **chat**
 - Integrações: todas **Lambda** → `CumbucaWebSocket`
 - Estágio: `prod`, com implantação automática → **Criar e implantar**
 
@@ -158,17 +163,49 @@ A API chama `AdminCreateUser`, `AdminSetUserPassword` e `AdminDeleteUser`:
 
 ### Assistente do funcionário (Gemini)
 
-O chat flutuante do funcionário chama `POST /api/chat`, e a API conversa com o Gemini. Nada
-novo no API Gateway (a rota cai no `ANY /{proxy+}`) e a Lambda já sai para a internet.
+O chat flutuante do funcionário manda a pergunta **pelo WebSocket** (rota `chat`): a Lambda
+`CumbucaWebSocket` chama `POST /api/chat` da `CumbucaApi` com o token do funcionário e devolve
+a resposta só para aquela conexão. Sem WebSocket (local, ou conexão caída), o front chama
+`POST /api/chat` direto. Na HTTP API nada muda (a rota cai no `ANY /{proxy+}`).
+
+**WebSocket** (se a WebSocket API já existia sem a rota `chat`):
+
+1. **Lambda `CumbucaWebSocket` → Código**: apague tudo do `index.mjs`, cole o
+   [`websocket/index.mjs`](websocket/index.mjs) atualizado → **Deploy**.
+2. **Configuração → Variáveis de ambiente → Editar → Adicionar**: `API_URL` = endereço da
+   HTTP API (o mesmo `apiUrl` do `environment.ts` do front), sem barra no fim.
+3. **Configuração → Configuração geral → Editar**: Tempo limite `1 min 0 s`.
+4. **API Gateway → `CumbucaWebSocket` → Rotas → Criar rota**: chave `chat` → integração
+   **Lambda**, função `CumbucaWebSocket` → criar.
+5. **Implantar API** → estágio do front (o do `wsUrl`, ex.: `hml`). Sem isso a rota nova não vale.
+6. Teste com o `wscat` (o token é o ID token de um funcionário, copiado da aba Rede do
+   navegador, cabeçalho `Authorization` sem o `Bearer`):
+   `{"action":"chat","id":"1","pergunta":"qual foi o cardápio de ontem?","token":"..."}`.
+   Chegam `chat-digitando` e, depois, `chat-resposta` (ou `chat-erro` com o motivo).
+
+**CumbucaApi** (Gemini e conversa):
 
 1. **Chave**: no [Google AI Studio](https://aistudio.google.com/apikey) → *Create API key*. Ela é
    segredo: não vai para o GitHub nem para o chat.
 2. **Lambda `CumbucaApi` → Configuração → Variáveis de ambiente → Editar → Adicionar**:
    `Gemini__ApiKey` = a chave. Opcional: `Gemini__Modelo` para trocar o modelo (padrão
    `gemini-2.5-flash`).
-3. **Configuração geral**: o tempo limite de `30` s basta (a API desiste do Gemini em 25 s, e
+3. **Tabela da conversa (DynamoDB)**: cada funcionário tem a conversa guardada, e o que passar
+   de 30 dias é apagado pelo TTL.
+   1. **DynamoDB → Tabelas → Criar tabela**:
+      - Nome da tabela: `pedroqueiroz-cumbuca-chat` (outro nome: configure `Chat__Tabela` na
+        Lambda e `Chat:Tabela` no appsettings)
+      - Chave de partição: `usuario`, tipo **String**
+      - Chave de classificação: `sk`, tipo **String**
+      - Configurações da tabela: **Personalizar** → Capacidade de leitura/gravação: **Sob demanda**
+      - **Criar tabela** e espere o status ficar *Ativo*.
+   2. Abra a tabela → aba **Configurações adicionais** → **Vida útil (TTL)** → **Ativar** →
+      Nome do atributo TTL: `expiraEm` → **Ativar TTL**.
+   3. Permissões: a `LabRole` (Lambda) e as credenciais do lab (Visual Studio) já acessam o
+      DynamoDB, como na tabela do perfil.
+4. **Configuração geral**: o tempo limite de `30` s basta (a API desiste do Gemini em 25 s, e
    a HTTP API não espera mais que 30 s de qualquer jeito).
-4. Teste: entre como funcionário no front, abra o botão do canto inferior direito e pergunte
+5. Teste: entre como funcionário no front, abra o botão do canto inferior direito e pergunte
    "qual foi o cardápio de ontem?". No CloudWatch aparecem os eventos 6000/6001; sem a chave,
    o aviso `Configuração Gemini:ApiKey vazia` na inicialização e o 6004 a cada pergunta.
 
@@ -197,6 +234,8 @@ Quando o banco existir, o `PATCH /api/feedbacks/{id}/status` faz esse broadcast 
 | WebSocket recusa a conexão (500) | CloudWatch → `/aws/lambda/CumbucaWebSocket`. Quase sempre `TABELA_CONEXOES` errada, tabela com outro nome ou função sem a LabRole. |
 | `/api/dashboard` devolve 500 | CloudWatch → `/aws/lambda/CumbucaApi`. Confira o manipulador `CumbucaSaas.API` e se o zip tem os arquivos na raiz. |
 | Chat responde "assistente não configurado" | Falta `Gemini__ApiKey` na Lambda (ou `Gemini:ApiKey` nos User Secrets, local). |
+| Chat diz "a conversa não está sendo guardada" ou some ao recarregar | Tabela do chat inexistente ou com outro nome: CloudWatch, EventId 6010 (a mensagem diz o código do erro e o que conferir). |
+| Chat pelo WebSocket não responde (só "digitando") | CloudWatch `/aws/lambda/CumbucaWebSocket`: linha `chat ws-... <status>`. Sem a linha: rota `chat` não implantada. "API_URL não configurada": falta a variável. Status 401/403: token vencido. |
 | Chat responde "indisponível" | CloudWatch, EventId 6002: a mensagem traz o HTTP do Google e a dica (chave inválida, modelo inexistente, cota). |
 | Erro de CORS no navegador | `Cors__Origens__0` diferente da URL do Amplify (https, sem barra no fim). |
 | Primeira chamada demora uns segundos | Cold start do .NET no Lambda; as seguintes são rápidas. |

@@ -91,6 +91,8 @@ Definidos em `Observabilidade/EventosLog.cs`.
 | 6005 | AssistenteTempoEsgotado (> 25 s) | Warning |
 | 6006 | AssistenteLimiteRodadas | Warning |
 | 6007 | AssistenteSemResposta (bloqueio ou resposta vazia) | Warning |
+| 6010 | HistoricoChatFalha (DynamoDB do chat: ler, gravar, apagar; com a dica) | Error |
+| 6011 | HistoricoChatLimpo (funcionário apagou a conversa) | Information |
 | 9000 / 9001 | API iniciada / configuração incompleta | Information / Warning |
 | 9010 | Rota de saúde com problema | Warning |
 
@@ -177,7 +179,7 @@ Falhas do assistente:
 
 ```
 fields @timestamp, EventId.Name, Message
-| filter EventId.Id in [6002, 6004, 6005, 6006, 6007]
+| filter EventId.Id in [6002, 6004, 6005, 6006, 6007, 6010]
 | sort @timestamp desc
 ```
 
