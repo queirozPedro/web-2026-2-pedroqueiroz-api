@@ -43,7 +43,7 @@ logger.setLevel(logging.INFO)
 
 API_URL = os.environ.get("API_URL", "").rstrip("/")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-GEMINI_MODELO = os.environ.get("GEMINI_MODELO", "gemini-3.8-flash")
+GEMINI_MODELO = os.environ.get("GEMINI_MODELO", "gemini-3.5-flash-lite")
 # "minimal", "low", "medium" ou "high": quanto o modelo "pensa" antes de responder.
 GEMINI_RACIOCINIO = os.environ.get("GEMINI_RACIOCINIO", "low")
 MENSAGENS_CONTEXTO = int(os.environ.get("MENSAGENS_CONTEXTO", "20"))

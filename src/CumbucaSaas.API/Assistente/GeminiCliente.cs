@@ -18,8 +18,8 @@ public sealed class GeminiOptions
     /// <summary>Chave da API do Gemini (Google AI Studio). Vazia desliga o assistente (503).</summary>
     public string? ApiKey { get; set; }
 
-    /// <summary>Modelo usado no generateContent (o 2.5 foi descontinuado para chaves novas).</summary>
-    public string Modelo { get; set; } = "gemini-3.8-flash";
+    /// <summary>Modelo usado no generateContent: o "lite" responde rápido e quase não fica sobrecarregado.</summary>
+    public string Modelo { get; set; } = "gemini-3.5-flash-lite";
 
     /// <summary>
     /// thinkingLevel dos modelos Gemini 3 ("minimal", "low", "medium", "high"): quanto o
