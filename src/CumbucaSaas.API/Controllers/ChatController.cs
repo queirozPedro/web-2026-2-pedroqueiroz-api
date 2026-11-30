@@ -114,9 +114,15 @@ public sealed class ChatController(
         catch (GeminiException falha)
         {
             // Já registrado no GeminiCliente com o status e a dica.
-            return Indisponivel(falha.Status == System.Net.HttpStatusCode.TooManyRequests
-                ? "O assistente atingiu o limite de uso por agora. Tente de novo em um minuto."
-                : "O assistente está indisponível no momento. Tente de novo em instantes.");
+            return Indisponivel(falha.Status switch
+            {
+                // 503 do Google: o modelo está sobrecarregado (pico de uso), não é erro nosso.
+                System.Net.HttpStatusCode.ServiceUnavailable =>
+                    "O assistente está com alta demanda no momento. Tente de novo em alguns minutos.",
+                System.Net.HttpStatusCode.TooManyRequests =>
+                    "O assistente atingiu o limite de uso por agora. Tente de novo em um minuto.",
+                _ => "O assistente está indisponível no momento. Tente de novo em instantes."
+            });
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

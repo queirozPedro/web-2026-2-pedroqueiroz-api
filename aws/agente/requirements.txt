@@ -1,0 +1,3 @@
+# Lambda CumbucaAgente (Python 3.12). O boto3 já vem no runtime da Lambda, mas o Strands o
+# instala junto como dependência.
+strands-agents[gemini]==1.68.0

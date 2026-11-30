@@ -483,3 +483,9 @@ $RECYCLE.BIN/
 
 # Pacote da Lambda (aws/DEPLOY.md)
 /cumbuca-api.zip
+
+# Lambda do agente (Strands): pacote gerado pelo empacotar.ps1 e venv local
+/aws/agente/pacote/
+/aws/agente/cumbuca-agente.zip
+/aws/agente/.venv/
+__pycache__/

@@ -22,7 +22,8 @@ public sealed record UsuarioLogadoViewModel(
     string? Tenant,
     string? MotivoSemAcesso,
     string? Matricula = null,
-    string? Curso = null);
+    string? Curso = null,
+    int? TenantId = null);
 
 public interface IUsuarioQueries
 {
@@ -35,7 +36,7 @@ public sealed class UsuarioQueries(string connectionString, ITenantAtual tenantA
     public async Task<UsuarioLogadoViewModel?> ObterAsync(int id, CancellationToken cancellationToken = default)
     {
         const string sql = """
-            SELECT u."Id", u."Email", u."Nome", u."DataNascimento", u."PerfilId", u."CadastroConcluidoEm",
+            SELECT u."Id", u."TenantId", u."Email", u."Nome", u."DataNascimento", u."PerfilId", u."CadastroConcluidoEm",
                    t."Nome" AS "Tenant", e."Matricula", e."Curso"
             FROM "Usuarios" u
             JOIN "Tenants" t ON t."Id" = u."TenantId"
@@ -61,13 +62,15 @@ public sealed class UsuarioQueries(string connectionString, ITenantAtual tenantA
                 linha.Tenant,
                 null,
                 linha.Matricula,
-                linha.Curso);
+                linha.Curso,
+                linha.TenantId);
     }
 
     /// <summary>Formato bruto do Npgsql: date chega como DateTime.</summary>
     private sealed class Linha
     {
         public int Id { get; init; }
+        public int TenantId { get; init; }
         public string Email { get; init; } = "";
         public string? Nome { get; init; }
         public DateTime? DataNascimento { get; init; }
