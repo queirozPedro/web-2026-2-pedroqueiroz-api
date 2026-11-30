@@ -9,6 +9,9 @@ public static class Perfis
     /// <summary>Policy: login com Google institucional (@...ufersa.edu.br), com cadastro concluído.</summary>
     public const string Estudante = "estudante";
 
+    /// <summary>Role do visitante federado (Google institucional, mas não estudante do campus).</summary>
+    public const string Visitante = "visitante";
+
     /// <summary>Policy: só exige o token válido (rotas do próprio usuário, como /api/usuarios/me).</summary>
     public const string Logado = "logado";
 
@@ -21,7 +24,7 @@ public static class Perfis
     /// <summary>Id do Estudante ligado ao usuário (só para estudantes já cadastrados no RU).</summary>
     public const string ClaimEstudanteId = "cumbuca_estudante_id";
 
-    /// <summary>"true" quando o usuário já informou nome completo e data de nascimento.</summary>
+    /// <summary>"true" quando o usuário já escolheu o perfil (Google) e informou nome completo e data de nascimento.</summary>
     public const string ClaimCadastroCompleto = "cumbuca_cadastro_completo";
 
     /// <summary>Por que o usuário ficou sem perfil (ver <see cref="MotivosSemAcesso"/>).</summary>

@@ -18,6 +18,7 @@ internal sealed class UsuarioEntityTypeConfiguration : IEntityTypeConfiguration<
         builder.Ignore(u => u.DomainEvents);
         builder.PertenceAoTenant();
         builder.Ignore(u => u.CadastroCompleto);
+        builder.Ignore(u => u.PerfilEscolhido);
 
         builder.Property(u => u.IdExterno).HasMaxLength(Usuario.IdExternoTamanhoMaximo).IsRequired();
         builder.Property(u => u.Email).HasMaxLength(Usuario.EmailTamanhoMaximo).IsRequired();
@@ -27,6 +28,7 @@ internal sealed class UsuarioEntityTypeConfiguration : IEntityTypeConfiguration<
         builder.Property(u => u.Nome).HasMaxLength(Usuario.NomeTamanhoMaximo).IsRequired(false);
         builder.Property(u => u.DataNascimento).IsRequired(false);
         builder.Property(u => u.CadastroConcluidoEm).IsRequired(false);
+        builder.Property(u => u.PerfilEscolhidoEm).IsRequired(false);
 
         // Enumeration é gravada pelo Id.
         builder.Property(u => u.Perfil)

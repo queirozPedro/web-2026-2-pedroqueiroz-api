@@ -47,7 +47,8 @@ public sealed class PerfilQueries(
                 salvo.Email,
                 salvo.Nome,
                 salvo.DataNascimento,
-                salvo.Perfil,
+                // O perfil do banco vale mais que o do item (escolhido no primeiro acesso).
+                cadastro?.Perfil ?? salvo.Perfil,
                 salvo.FotoChave is null ? null : await fotos.LinkTemporarioAsync(salvo.FotoChave),
                 DateTime.SpecifyKind(salvo.AtualizadoEmUtc, DateTimeKind.Utc),
                 cadastro?.Matricula,

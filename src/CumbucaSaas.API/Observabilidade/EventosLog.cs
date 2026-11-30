@@ -37,6 +37,7 @@ public static class EventosLog
     public static readonly EventId LoginSemPerfil = new(3004, nameof(LoginSemPerfil));
     public static readonly EventId EstudanteVinculado = new(3005, nameof(EstudanteVinculado));
     public static readonly EventId FalhaAoRegistrarAcesso = new(3006, nameof(FalhaAoRegistrarAcesso));
+    public static readonly EventId PerfilEscolhido = new(3007, nameof(PerfilEscolhido));
 
     // 4xxx: integrações
     public static readonly EventId CognitoContaCriada = new(4000, nameof(CognitoContaCriada));

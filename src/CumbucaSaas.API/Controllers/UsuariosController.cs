@@ -61,19 +61,38 @@ public sealed class UsuariosController(IMediator mediator, IUsuarioQueries queri
         return Ok(await queries.ObterAsync(id, cancellationToken) ?? semAcesso);
     }
 
-    public sealed record ConcluirCadastroRequest(string Nome, DateOnly DataNascimento);
+    /// <param name="Perfil">
+    /// Só no primeiro acesso pelo Google (obrigatório): "estudante" (do campus) ou "visitante"
+    /// (visitante federado). Ignorado depois de escolhido.
+    /// </param>
+    /// <param name="Matricula">Estudante: obrigatória ao escolher o perfil (até 20).</param>
+    /// <param name="Curso">Estudante: obrigatório ao escolher o perfil (até 100).</param>
+    public sealed record ConcluirCadastroRequest(
+        string Nome,
+        DateOnly DataNascimento,
+        string? Perfil = null,
+        string? Matricula = null,
+        string? Curso = null);
 
-    /// <summary>Nome completo e data de nascimento (obrigatórios para acessar o sistema).</summary>
+    /// <summary>
+    /// Nome completo e data de nascimento (obrigatórios para acessar o sistema). No primeiro
+    /// acesso pelo Google, também o perfil (estudante ou visitante federado) e, para o
+    /// estudante, matrícula e curso, que criam o cadastro dele no RU (409 se a matrícula for de
+    /// outro).
+    /// </summary>
     [Authorize(Policy = Perfis.ComPerfil)]
     [HttpPut("me/cadastro")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ConcluirCadastro(
         ConcluirCadastroRequest request,
         CancellationToken cancellationToken)
     {
         var resultado = await mediator.Send(
-            new ConcluirCadastroCommand(User.FindFirst("sub")?.Value ?? "", request.Nome, request.DataNascimento),
+            new ConcluirCadastroCommand(
+                User.FindFirst("sub")?.Value ?? "", request.Nome, request.DataNascimento,
+                request.Perfil, request.Matricula, request.Curso),
             cancellationToken);
 
         return this.ParaResposta(resultado, NoContent);

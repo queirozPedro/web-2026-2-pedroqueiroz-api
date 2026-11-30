@@ -23,11 +23,13 @@ não guarda senha (ela fica no Cognito). O front envia o **ID token** do Cognito
 | Perfil | Como é definido | Pode (front) | Pode (API) |
 |---|---|---|---|
 | **Funcionário** (administrador) | login com **e-mail e senha** (conta criada em `POST /api/cadastro`) | dashboard, Calendário (atribuir cardápios, ver reservas, fechar dias), Cardápios, Pratos, Feedbacks (status e respostas), Avisos, Administração (funcionários, alunos, restaurante), **chat do assistente** (botão flutuante) | dashboard, calendário, dias sem funcionamento, cardápios, pratos, produção, caixa, consumos, estudantes, funcionários (consulta), dados do restaurante, feedbacks (consultar, mudar status e responder), avisos, auditoria |
-| **Estudante** | login com **Google** e e-mail cujo domínio é `ufersa.edu.br` ou termina em `.ufersa.edu.br` | Calendário (ver e reservar), Feedback | ver o calendário com os cardápios e alergênicos, **reservar** as próximas refeições, **avaliar a refeição servida**, mandar **feedback geral** sobre o RU, ver os próprios feedbacks (com as respostas) e os avisos |
+| **Estudante** | login com **Google** e e-mail cujo domínio é `ufersa.edu.br` ou termina em `.ufersa.edu.br`, escolhendo "estudante do campus" no primeiro acesso | Calendário (ver e reservar), Feedback | ver o calendário com os cardápios e alergênicos, **reservar** as próximas refeições, **avaliar a refeição servida**, mandar **feedback geral** sobre o RU, ver os próprios feedbacks (com as respostas) e os avisos |
+| **Visitante federado** (`visitante`) | login com **Google** institucional (mesmo domínio), escolhendo "visitante federado" no primeiro acesso: servidor, professor, convidado de outro campus | Calendário (só ver cardápios e alergênicos), avisos, Meu perfil | ver o calendário, os dias sem funcionamento, os avisos e os dados do restaurante; **não reserva nem envia feedback** (403) e não tem cadastro de estudante |
 | **Público externo** | não faz login | — | só aparece como consumo registrado pelo funcionário no balcão |
-| Google com outro domínio | — | tela "sem acesso" | autenticado, mas sem perfil: **403** em tudo |
+| Google com outro domínio | — | tela "sem acesso" (com o botão "Entrar como funcionário", que sai e abre o login de e-mail e senha) | autenticado, mas sem perfil: **403** em tudo |
 
-- **A forma de login decide o perfil**, não o e-mail: o ID token de quem entrou pelo Google traz a
+- **A forma de login decide o perfil**, não o e-mail (no Google, entre estudante e visitante federado
+  quem decide é a pessoa, no primeiro acesso): o ID token de quem entrou pelo Google traz a
   claim `identities` com `providerName: "Google"` (reserva: `cognito:username` começa com
   `google_`); quem não traz é usuário do próprio User Pool, ou seja, funcionário. O perfil é
   recalculado a cada requisição (`UsuarioClaimsTransformation` → `RegistrarAcessoCommand`).
@@ -35,10 +37,16 @@ não guarda senha (ela fica no Cognito). O front envia o **ID token** do Cognito
 - **E-mail único no sistema inteiro**: um e-mail tem uma conta só, por uma forma de login. O
   cadastro com um e-mail já usado devolve 409; um login com um e-mail que já pertence à outra
   forma de login fica sem perfil (motivo `email-em-uso`).
-- No **primeiro acesso** pelo Google a API cria o `Usuario` com o **cadastro incompleto**. O
-  funcionário já nasce completo (informa tudo no cadastro).
+- No **primeiro acesso** pelo Google a API cria o `Usuario` com o **cadastro incompleto** e o
+  **perfil por escolher** (`PerfilEscolhidoEm` nulo; até lá o perfil fica `estudante`). A tela
+  "Complete seu cadastro" pergunta se a pessoa é **estudante do campus** ou **visitante
+  federado**; o estudante informa ali também **matrícula e curso** (o front oferece os cursos do
+  campus e "Outro", com o nome digitado). A escolha é feita **uma vez** (depois, a API ignora o
+  campo) e o perfil escolhido **não é trocado** pelos logins seguintes. Contas do Google
+  anteriores a esta regra ficaram como estudante, com a escolha já feita. O funcionário já nasce
+  completo (informa tudo no cadastro).
 - **Cadastro incompleto não acessa nada**: as policies exigem a claim
-  `cumbuca_cadastro_completo = true`. Só respondem `GET /api/usuarios/me` e
+  `cumbuca_cadastro_completo = true` (perfil escolhido, nome e data de nascimento). Só respondem `GET /api/usuarios/me` e
   `PUT /api/usuarios/me/cadastro`. O front manda para a tela "Complete seu cadastro".
 - O estudante é ligado ao seu cadastro do RU (`Estudante.UsuarioId`) **pelo e-mail institucional**.
   Se o e-mail não estiver cadastrado como estudante, ele faz login, mas não consegue enviar
@@ -63,7 +71,7 @@ Nome completo, e-mail, data de nascimento e senha, todos obrigatórios.
 | `POST /api/cadastro` | anônimo |
 | `GET /api/usuarios/me` | qualquer token válido (mesmo sem perfil) |
 | `PUT /api/usuarios/me/cadastro` | com perfil, mesmo com o cadastro incompleto |
-| `GET /profile`, `PUT /profile` | funcionário ou estudante (rotas próprias no API Gateway) |
+| `GET /profile`, `PUT /profile` | funcionário, estudante ou visitante federado (rotas próprias no API Gateway) |
 | `GET /api/restaurante` | qualquer usuário logado (o front aplica as cores do restaurante) |
 | `PUT /api/restaurante`, `PUT/DELETE /api/restaurante/foto` | funcionário |
 | `GET /api/funcionarios`, `GET /api/alunos` | funcionário |
@@ -85,7 +93,8 @@ Nome completo, e-mail, data de nascimento e senha, todos obrigatórios.
 | `GET /api/categorias-feedback` | qualquer usuário logado |
 | `GET /api/auditoria` | funcionário |
 
-Todas as rotas de dados também exigem o cadastro concluído.
+"Qualquer usuário logado" inclui o visitante federado. Todas as rotas de dados também exigem o
+cadastro concluído.
 
 Respostas: 400 (validação, com os campos), 401 (sem token ou token inválido), 403 (perfil sem
 permissão ou cadastro incompleto), 404 (não encontrado), 409 (conflito com o estado atual dos
@@ -268,8 +277,8 @@ Quantidade de refeições **produzidas** no turno (≥ 0) e observações.
 Nome, e-mail institucional (domínio `ufersa.edu.br` ou subdomínio, como `alunos.ufersa.edu.br`,
 o mesmo do login com Google; gravado em minúsculas), matrícula, curso, vínculo e tipo de
 subsídio.
-- **O próprio aluno cria o cadastro** ao informar matrícula e curso em "Meu perfil"
-  (`PUT /profile`): começa ativo, com subsídio `padrao`, e já fica ligado ao usuário. Se já
+- **O próprio aluno cria o cadastro** ao informar matrícula e curso ao concluir o cadastro
+  (primeiro acesso) ou em "Meu perfil" (`PUT /profile`): começa ativo, com subsídio `padrao`, e já fica ligado ao usuário. Se já
   existir cadastro com o e-mail dele (feito pelo funcionário), matrícula, curso e nome são
   atualizados.
 - Enquanto não informar, o front leva o aluno ao perfil depois do login, mostra um aviso no
@@ -331,13 +340,19 @@ Pertence a um tenant. Campos: `IdExterno` (o `sub` do Cognito, único), e-mail d
 no sistema, minúsculas), **nome completo** e **data de nascimento** (nulos até o cadastro ser
 concluído), perfil, data de criação e `CadastroConcluidoEm` (UTC; nulo = cadastro incompleto).
 - Funcionário: criado pelo cadastro, já completo.
-- Estudante: criado no primeiro login com Google, incompleto; conclui em
-  `PUT /api/usuarios/me/cadastro` (mesmas regras de nome e data do cadastro). O e-mail é sempre
-  o do login.
+- Estudante ou visitante federado: criado no primeiro login com Google, incompleto e com o
+  perfil por escolher; conclui em `PUT /api/usuarios/me/cadastro` `{ nome, dataNascimento,
+  perfil, matricula, curso }` (mesmas regras de nome e data do cadastro). `perfil`
+  (`estudante` ou `visitante`) é obrigatório enquanto `PerfilEscolhidoEm` é nulo; para o
+  estudante, matrícula e curso também (mesmas regras do perfil, 409 se a matrícula for de
+  outro), criando ou atualizando o cadastro do RU na mesma gravação. O e-mail é sempre o do
+  login.
+- `GET /api/usuarios/me` devolve `perfilEscolhido` (falso até a escolha) e `cadastroCompleto`
+  só é verdadeiro com o perfil escolhido.
 - Contas anteriores a esta regra ficaram com o cadastro incompleto e passam pela mesma tela.
 
 ### Perfil do usuário (`GET/PUT /profile`, DynamoDB + S3)
-Tela "Meu perfil" no front (`/perfil`), para funcionário e estudante.
+Tela "Meu perfil" no front (`/perfil`), para funcionário, estudante e visitante federado.
 - `PUT /profile` (multipart/form-data): nome completo e data de nascimento (mesmas regras do
   cadastro) e, opcional, a **foto** (JPG, PNG ou WebP, até 2 MB).
 - **Estudante**: também `matricula` (obrigatória, até 20, só letras, números, ponto e hífen;

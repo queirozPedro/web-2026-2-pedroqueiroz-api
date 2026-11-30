@@ -4,9 +4,9 @@ using CumbucaSaas.Domain.SeedWork;
 namespace CumbucaSaas.Domain.Aggregates.UsuarioAggregate;
 
 /// <summary>
-/// Quem acessa o sistema (funcionário ou estudante), dentro de um tenant. A senha
-/// fica no Cognito, nunca aqui. Enquanto o cadastro não for concluído (nome completo
-/// e data de nascimento), o usuário não acessa nenhuma tela.
+/// Quem acessa o sistema (funcionário, estudante ou visitante federado), dentro de um
+/// tenant. A senha fica no Cognito, nunca aqui. Enquanto o cadastro não for concluído
+/// (perfil escolhido, nome completo e data de nascimento), o usuário não acessa nenhuma tela.
 /// </summary>
 public class Usuario : AggregateRoot, IPertenceAoTenant
 {
@@ -52,6 +52,12 @@ public class Usuario : AggregateRoot, IPertenceAoTenant
         Perfil = null!;
         CriadoEm = criadoEmUtc;
         RegistrarAcesso(email, perfil);
+
+        // Funcionário não escolhe: o perfil vem da forma de login. Google escolhe no 1º acesso.
+        if (!perfil.LoginGoogle)
+        {
+            PerfilEscolhidoEm = criadoEmUtc;
+        }
     }
 
     /// <summary>Conta de e-mail e senha: o funcionário informa tudo no cadastro, que já nasce completo.</summary>
@@ -91,9 +97,20 @@ public class Usuario : AggregateRoot, IPertenceAoTenant
     /// <summary>Em UTC; nulo enquanto o usuário não informar nome e data de nascimento.</summary>
     public DateTime? CadastroConcluidoEm { get; private set; }
 
-    public bool CadastroCompleto => CadastroConcluidoEm is not null;
+    /// <summary>
+    /// Em UTC; nulo enquanto quem entrou pelo Google não disse se é estudante ou visitante
+    /// federado. O funcionário já nasce com ele preenchido.
+    /// </summary>
+    public DateTime? PerfilEscolhidoEm { get; private set; }
 
-    /// <summary>Atualiza com o que veio no login (o EF só grava se algo mudou).</summary>
+    public bool PerfilEscolhido => PerfilEscolhidoEm is not null;
+
+    public bool CadastroCompleto => CadastroConcluidoEm is not null && PerfilEscolhido;
+
+    /// <summary>
+    /// Atualiza com o que veio no login (o EF só grava se algo mudou). Quem entrou pelo
+    /// Google mantém o perfil que escolheu (estudante ou visitante federado).
+    /// </summary>
     public void RegistrarAcesso(string email, Perfil perfil)
     {
         if (!EmailValido(email))
@@ -102,7 +119,30 @@ public class Usuario : AggregateRoot, IPertenceAoTenant
         }
 
         Email = NormalizarEmail(email);
+        if (Perfil is null || Perfil.LoginGoogle != perfil.LoginGoogle)
+        {
+            Perfil = perfil;
+        }
+    }
+
+    /// <summary>
+    /// Primeiro acesso pelo Google: a pessoa diz se é estudante do campus ou visitante
+    /// federado. Só uma vez; depois, só a equipe muda.
+    /// </summary>
+    public void EscolherPerfil(Perfil perfil, DateTime agoraUtc)
+    {
+        if (!Perfil.LoginGoogle || !perfil.LoginGoogle)
+        {
+            throw new DomainException("Só quem entra com o Google institucional escolhe entre estudante e visitante.");
+        }
+
+        if (PerfilEscolhido)
+        {
+            throw new DomainException("O perfil já foi escolhido.");
+        }
+
         Perfil = perfil;
+        PerfilEscolhidoEm = agoraUtc;
     }
 
     /// <summary>Nome completo e data de nascimento, obrigatórios para acessar o sistema.</summary>

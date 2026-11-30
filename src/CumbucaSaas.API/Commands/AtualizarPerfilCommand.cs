@@ -39,8 +39,8 @@ public sealed class AtualizarPerfilCommandValidator : AbstractValidator<Atualiza
         RuleFor(c => c.DataNascimento).DataNascimento();
         RuleFor(c => c.Matricula)
             .MaximumLength(Estudante.MatriculaTamanhoMaximo)
-            .Matches("^[0-9A-Za-z.-]+$").When(c => !string.IsNullOrWhiteSpace(c.Matricula))
-            .WithMessage("A matrícula aceita só letras, números, ponto e hífen.");
+            .Matches(DadosAcademicos.FormatoMatricula).When(c => !string.IsNullOrWhiteSpace(c.Matricula))
+            .WithMessage(DadosAcademicos.MensagemFormatoMatricula);
         RuleFor(c => c.Curso).MaximumLength(Estudante.CursoTamanhoMaximo);
 
         When(c => c.Foto is not null, () =>
@@ -75,29 +75,17 @@ public sealed class AtualizarPerfilCommandHandler(
         }
 
         // Estudante: matrícula e curso, conferidos antes de subir a foto.
-        Estudante? estudante = null;
-        string? matricula = null;
-        string? curso = null;
+        DadosAcademicosConferidos? academicos = null;
         if (usuario.Perfil.Id == Perfil.Estudante.Id)
         {
-            matricula = command.Matricula?.Trim();
-            curso = command.Curso?.Trim();
-            if (string.IsNullOrEmpty(matricula))
+            var conferidos = await DadosAcademicos.ConferirAsync(
+                estudantes, usuario, command.Matricula, command.Curso, cancellationToken);
+            if (conferidos.IsFailed)
             {
-                return Result.Fail(new ValidacaoError(nameof(command.Matricula), "Informe sua matrícula."));
+                return conferidos.ToResult();
             }
 
-            if (string.IsNullOrEmpty(curso))
-            {
-                return Result.Fail(new ValidacaoError(nameof(command.Curso), "Informe seu curso."));
-            }
-
-            estudante = await estudantes.ObterPorEmailAsync(Estudante.NormalizarEmail(usuario.Email), cancellationToken);
-            if (await estudantes.ExisteMatriculaAsync(matricula, estudante?.Id, cancellationToken))
-            {
-                return Result.Fail(new ConflitoError(
-                    $"A matrícula {matricula} já está cadastrada para outro estudante. Procure a equipe do restaurante."));
-            }
+            academicos = conferidos.Value;
         }
 
         var anterior = await perfis.ObterAsync(usuario.IdExterno, usuario.TenantId, cancellationToken);
@@ -114,24 +102,11 @@ public sealed class AtualizarPerfilCommandHandler(
         {
             usuario.ConcluirCadastro(command.Nome, command.DataNascimento, HoraLocal.Hoje, DateTime.UtcNow);
 
+            Estudante? estudante = null;
             var estudanteNovo = false;
-            if (matricula is not null && curso is not null)
+            if (academicos is not null)
             {
-                estudanteNovo = estudante is null;
-                if (estudante is null)
-                {
-                    estudante = estudantes.Adicionar(
-                        new Estudante(usuario.Nome!, usuario.Email, matricula, curso, TipoSubsidio.Padrao));
-                    estudante.VincularUsuario(usuario.Id);
-                }
-                else
-                {
-                    estudante.AtualizarDadosAcademicos(usuario.Nome!, matricula, curso);
-                    if (estudante.UsuarioId is null)
-                    {
-                        estudante.VincularUsuario(usuario.Id);
-                    }
-                }
+                (estudante, estudanteNovo) = DadosAcademicos.Aplicar(estudantes, usuario, academicos);
             }
 
             // Mesmo DbContext: usuário e estudante gravam juntos.

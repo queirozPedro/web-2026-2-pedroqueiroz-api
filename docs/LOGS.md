@@ -76,6 +76,7 @@ Definidos em `Observabilidade/EventosLog.cs`.
 | 3004 | LoginSemPerfil (domínio não permitido, e-mail em uso) | Warning |
 | 3005 | EstudanteVinculado | Information |
 | 3006 | FalhaAoRegistrarAcesso | Warning |
+| 3007 | PerfilEscolhido (Google: estudante ou visitante federado, no primeiro acesso) | Information |
 | 4000 / 4001 / 4002 | Cognito: conta criada / falha / conta órfã | Information / Error / Error |
 | 4010 / 4011 / 4012 | S3: foto enviada / falha / foto antiga não apagada | Information / Error / Warning |
 | 4020 / 4021 | DynamoDB: falha / perfil inválido | Error / Error ou Warning |

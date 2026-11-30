@@ -85,11 +85,11 @@ builder.Services
 
 builder.Services.AddAuthorization(options =>
 {
-    // Sem cadastro concluído (nome completo e data de nascimento), nenhuma rota de dados
+    // Sem cadastro concluído (perfil escolhido, nome completo e data de nascimento), nenhuma rota de dados
     // responde: só as de /api/usuarios/me, que usam as policies Logado e ComPerfil.
     options.DefaultPolicy = new AuthorizationPolicyBuilder()
         .RequireAuthenticatedUser()
-        .RequireRole(Perfis.Funcionario, Perfis.Estudante)
+        .RequireRole(Perfis.Funcionario, Perfis.Estudante, Perfis.Visitante)
         .RequireClaim(Perfis.ClaimCadastroCompleto, "true")
         .Build();
     options.AddPolicy(Perfis.Funcionario, policy => policy
@@ -98,7 +98,7 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(Perfis.Estudante, policy => policy
         .RequireRole(Perfis.Estudante)
         .RequireClaim(Perfis.ClaimCadastroCompleto, "true"));
-    options.AddPolicy(Perfis.ComPerfil, policy => policy.RequireRole(Perfis.Funcionario, Perfis.Estudante));
+    options.AddPolicy(Perfis.ComPerfil, policy => policy.RequireRole(Perfis.Funcionario, Perfis.Estudante, Perfis.Visitante));
     options.AddPolicy(Perfis.Logado, policy => policy.RequireAuthenticatedUser());
 });
 

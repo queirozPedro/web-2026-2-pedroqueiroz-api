@@ -10,7 +10,12 @@ namespace CumbucaSaas.API.Queries;
 /// O usuário logado, para o front decidir a navegação: sem perfil vai para "sem acesso",
 /// com o cadastro incompleto vai para "completar cadastro", e cada perfil tem a sua tela.
 /// </summary>
-/// <param name="Perfil">"funcionario", "estudante" ou nulo (sem acesso).</param>
+/// <param name="Perfil">"funcionario", "estudante", "visitante" (visitante federado) ou nulo (sem acesso).</param>
+/// <param name="CadastroCompleto">Perfil escolhido, nome completo e data de nascimento informados.</param>
+/// <param name="PerfilEscolhido">
+/// Falso no primeiro acesso pelo Google, até a pessoa dizer se é estudante ou visitante federado
+/// (enquanto isso o perfil vem "estudante").
+/// </param>
 /// <param name="MotivoSemAcesso">"dominio-nao-permitido" ou "email-em-uso" quando o perfil é nulo.</param>
 public sealed record UsuarioLogadoViewModel(
     int? Id,
@@ -23,7 +28,8 @@ public sealed record UsuarioLogadoViewModel(
     string? MotivoSemAcesso,
     string? Matricula = null,
     string? Curso = null,
-    int? TenantId = null);
+    int? TenantId = null,
+    bool PerfilEscolhido = false);
 
 public interface IUsuarioQueries
 {
@@ -37,7 +43,7 @@ public sealed class UsuarioQueries(string connectionString, ITenantAtual tenantA
     {
         const string sql = """
             SELECT u."Id", u."TenantId", u."Email", u."Nome", u."DataNascimento", u."PerfilId", u."CadastroConcluidoEm",
-                   t."Nome" AS "Tenant", e."Matricula", e."Curso"
+                   u."PerfilEscolhidoEm", t."Nome" AS "Tenant", e."Matricula", e."Curso"
             FROM "Usuarios" u
             JOIN "Tenants" t ON t."Id" = u."TenantId"
             LEFT JOIN "Estudantes" e
@@ -58,12 +64,13 @@ public sealed class UsuarioQueries(string connectionString, ITenantAtual tenantA
                 linha.Nome,
                 linha.DataNascimento is null ? null : DateOnly.FromDateTime(linha.DataNascimento.Value),
                 Enumeration.FromValue<Perfil>(linha.PerfilId).Name,
-                linha.CadastroConcluidoEm is not null,
+                linha.CadastroConcluidoEm is not null && linha.PerfilEscolhidoEm is not null,
                 linha.Tenant,
                 null,
                 linha.Matricula,
                 linha.Curso,
-                linha.TenantId);
+                linha.TenantId,
+                linha.PerfilEscolhidoEm is not null);
     }
 
     /// <summary>Formato bruto do Npgsql: date chega como DateTime.</summary>
@@ -76,6 +83,7 @@ public sealed class UsuarioQueries(string connectionString, ITenantAtual tenantA
         public DateTime? DataNascimento { get; init; }
         public int PerfilId { get; init; }
         public DateTime? CadastroConcluidoEm { get; init; }
+        public DateTime? PerfilEscolhidoEm { get; init; }
         public string Tenant { get; init; } = "";
         public string? Matricula { get; init; }
         public string? Curso { get; init; }

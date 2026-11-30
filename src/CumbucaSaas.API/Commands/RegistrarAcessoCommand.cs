@@ -22,8 +22,10 @@ public sealed record AcessoUsuario(
 
 /// <summary>
 /// Chamado a cada requisição autenticada (UsuarioClaimsTransformation). O perfil sai
-/// da forma de login: Google institucional é estudante; e-mail e senha é funcionário.
-/// No primeiro acesso cria o Usuario no tenant padrão, com o cadastro incompleto.
+/// da forma de login: e-mail e senha é funcionário; Google institucional é estudante ou
+/// visitante federado, conforme a pessoa escolheu no primeiro acesso.
+/// No primeiro acesso cria o Usuario no tenant padrão, com o cadastro incompleto (e, no
+/// Google, com a escolha do perfil pendente).
 /// Define o tenant da requisição e liga o estudante ao cadastro do RU pelo e-mail.
 /// </summary>
 /// Roda em toda requisição autenticada: o sucesso só vai para o log em Debug
@@ -98,6 +100,9 @@ public sealed class RegistrarAcessoCommandHandler(
 
         // Daqui em diante (e no resto da requisição) as consultas ficam no tenant do usuário.
         tenantAtual.Definir(usuario.TenantId);
+
+        // Google: o que a pessoa escolheu (estudante ou visitante federado).
+        perfil = usuario.Perfil;
 
         int? estudanteId = null;
         if (perfil.Id == Perfil.Estudante.Id)
