@@ -13,8 +13,9 @@ public sealed record TurnoRestauranteViewModel(
     decimal? PrecoVisitante);
 
 /// <summary>
-/// Restaurante (tenant) do usuário logado. FotoUrl é um link temporário (1 hora) para a foto
-/// no S3, ou nulo sem foto.
+/// Restaurante (tenant) do usuário logado. FotoUrl é um link temporário (1 hora) para a logo
+/// no S3, ou nulo sem logo (o nome do campo ficou o antigo). CorTexto: texto sobre a
+/// principal e a secundária.
 /// </summary>
 public sealed record RestauranteViewModel(
     int Id,
@@ -25,6 +26,7 @@ public sealed record RestauranteViewModel(
     string Uf,
     string CorPrincipal,
     string CorSecundaria,
+    string CorTexto,
     string? FotoUrl,
     TurnoRestauranteViewModel Almoco,
     TurnoRestauranteViewModel Janta);
@@ -42,7 +44,7 @@ public sealed class RestauranteQueries(string connectionString, ITenantAtual ten
     {
         const string sql = """
             SELECT t."Id", t."Nome", t."NomeResponsavel", t."Endereco", t."Cidade", t."Uf",
-                   t."CorPrincipal", t."CorSecundaria", t."FotoChave",
+                   t."CorPrincipal", t."CorSecundaria", t."CorTexto", t."FotoChave",
                    t."AlmocoAbertura", t."AlmocoFechamento", t."AlmocoPrecoAluno", t."AlmocoPrecoVisitante",
                    t."JantaAbertura", t."JantaFechamento", t."JantaPrecoAluno", t."JantaPrecoVisitante"
             FROM "Tenants" t
@@ -66,6 +68,7 @@ public sealed class RestauranteQueries(string connectionString, ITenantAtual ten
             tenant.Uf.Trim(),
             tenant.CorPrincipal.Trim(),
             tenant.CorSecundaria.Trim(),
+            tenant.CorTexto.Trim(),
             tenant.FotoChave is null ? null : await fotos.LinkTemporarioAsync(tenant.FotoChave),
             new TurnoRestauranteViewModel(
                 TimeOnly.FromTimeSpan(tenant.AlmocoAbertura),
@@ -89,6 +92,7 @@ public sealed class RestauranteQueries(string connectionString, ITenantAtual ten
         public string Uf { get; init; } = "";
         public string CorPrincipal { get; init; } = "";
         public string CorSecundaria { get; init; } = "";
+        public string CorTexto { get; init; } = "";
         public string? FotoChave { get; init; }
 
         // time chega como TimeSpan.

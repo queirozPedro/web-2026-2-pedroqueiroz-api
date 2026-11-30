@@ -1,3 +1,4 @@
+using CumbucaSaas.API.Behaviors;
 using CumbucaSaas.API.Queries;
 using CumbucaSaas.API.TempoReal;
 using CumbucaSaas.Domain.Aggregates.CalendarioAggregate;
@@ -18,7 +19,8 @@ public sealed record TurnoRestauranteDados(
 
 /// <summary>
 /// PUT /api/restaurante: o funcionário altera os dados do restaurante (tenant) em que está:
-/// nome, responsável, local, cores do app e o horário e os preços do almoço e da janta.
+/// nome, responsável, local, cores do app (principal, secundária e do texto) e o horário e
+/// os preços do almoço e da janta. Sem a cor do texto, fica a que já estava.
 /// Os dias futuros do calendário ainda sem movimento passam a usar o horário novo.
 /// </summary>
 public sealed record AtualizarRestauranteCommand(
@@ -30,7 +32,8 @@ public sealed record AtualizarRestauranteCommand(
     string CorPrincipal,
     string CorSecundaria,
     TurnoRestauranteDados Almoco,
-    TurnoRestauranteDados Janta) : IRequest<Result>;
+    TurnoRestauranteDados Janta,
+    string? CorTexto = null) : IRequest<Result>;
 
 public sealed class AtualizarRestauranteCommandValidator : AbstractValidator<AtualizarRestauranteCommand>
 {
@@ -47,6 +50,18 @@ public sealed class AtualizarRestauranteCommandValidator : AbstractValidator<Atu
 
         RuleFor(c => c.CorPrincipal).Cor("principal");
         RuleFor(c => c.CorSecundaria).Cor("secundária");
+        RuleFor(c => c.CorTexto!).Cor("do texto").When(c => c.CorTexto is not null);
+
+        // Contraste com a cor do texto (a de agora, se não vier): conferido no handler, que
+        // conhece a cor atual; aqui, só quando ela vem no pedido.
+        RuleFor(c => c.CorPrincipal)
+            .Must((c, cor) => Tenant.ContrasteSuficiente(cor, c.CorTexto))
+            .When(c => c.CorTexto is not null && Tenant.CorValida(c.CorTexto) && Tenant.CorValida(c.CorPrincipal))
+            .WithMessage(MensagemContraste("principal"));
+        RuleFor(c => c.CorSecundaria)
+            .Must((c, cor) => Tenant.ContrasteSuficiente(cor, c.CorTexto))
+            .When(c => c.CorTexto is not null && Tenant.CorValida(c.CorTexto) && Tenant.CorValida(c.CorSecundaria))
+            .WithMessage(MensagemContraste("secundária"));
 
         RuleFor(c => c.Almoco).NotNull().WithMessage("Informe o horário e os preços do almoço.")
             .SetValidator(new TurnoRestauranteValidator("almoço"));
@@ -59,6 +74,10 @@ public sealed class AtualizarRestauranteCommandValidator : AbstractValidator<Atu
             .OverridePropertyName("Almoco")
             .WithMessage("O almoço precisa terminar antes de a janta abrir.");
     }
+
+    internal static string MensagemContraste(string qual) =>
+        $"A cor {qual} e a cor do texto ficam parecidas demais: o contraste precisa ser de pelo menos " +
+        $"{Tenant.ContrasteMinimo:0.#}:1. Escureça ou clareie uma das duas.";
 
     private sealed class TurnoRestauranteValidator : AbstractValidator<TurnoRestauranteDados>
     {
@@ -83,12 +102,7 @@ internal static class RegrasRestaurante
     public static IRuleBuilderOptions<T, string> Cor<T>(this IRuleBuilder<T, string> regra, string qual) =>
         regra
             .Must(Tenant.CorValida)
-            .WithMessage($"A cor {qual} precisa estar no formato #RRGGBB.")
-            // Só avalia o contraste quando o formato está certo (sem repetir o erro de formato).
-            .Must(cor => !Tenant.CorValida(cor) || Tenant.ContrasteSuficiente(cor))
-            .WithMessage(
-                $"A cor {qual} é clara demais: o texto branco sobre ela precisa de contraste de pelo menos " +
-                $"{Tenant.ContrasteMinimoComBranco:0.#}:1. Escolha um tom mais escuro.");
+            .WithMessage($"A cor {qual} precisa estar no formato #RRGGBB.");
 }
 
 public sealed class AtualizarRestauranteCommandHandler(
@@ -112,7 +126,19 @@ public sealed class AtualizarRestauranteCommandHandler(
         var jantaMudou = !tenant.Janta.MesmoHorario(janta);
 
         tenant.AtualizarDados(command.Nome, command.NomeResponsavel, command.Endereco, command.Cidade, command.Uf);
-        tenant.DefinirCores(command.CorPrincipal, command.CorSecundaria);
+        // Sem a cor do texto no pedido (cliente antigo), vale a atual.
+        var corTexto = command.CorTexto ?? tenant.CorTexto;
+        foreach (var (cor, qual) in new[] { (command.CorPrincipal, "principal"), (command.CorSecundaria, "secundária") })
+        {
+            if (!Tenant.ContrasteSuficiente(cor, corTexto))
+            {
+                return Result.Fail(new ValidacaoError(
+                    qual == "principal" ? nameof(command.CorPrincipal) : nameof(command.CorSecundaria),
+                    AtualizarRestauranteCommandValidator.MensagemContraste(qual)));
+            }
+        }
+
+        tenant.DefinirCores(command.CorPrincipal, command.CorSecundaria, corTexto);
         tenant.DefinirTurnos(almoco, janta);
 
         // Dias que ainda vão acontecer seguem o horário novo; passado e hoje ficam como foram.

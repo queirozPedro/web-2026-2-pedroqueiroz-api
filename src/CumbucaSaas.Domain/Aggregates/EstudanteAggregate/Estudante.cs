@@ -16,6 +16,18 @@ public class Estudante : AggregateRoot, IPertenceAoTenant
     public const int NomeTamanhoMaximo = 150;
     public const int EmailTamanhoMaximo = 150;
     public const int MatriculaTamanhoMaximo = 20;
+
+    /// <summary>A matrícula da UFERSA tem pelo menos 10 dígitos (letras, ponto e hífen não contam).</summary>
+    public const int MatriculaDigitosMinimos = 10;
+
+    public static string MensagemMatriculaCurta =>
+        $"A matrícula precisa ter pelo menos {MatriculaDigitosMinimos} dígitos.";
+
+    /// <summary>Quantos dígitos a matrícula tem (ignora letras, ponto e hífen).</summary>
+    public static int DigitosDaMatricula(string? matricula) => (matricula ?? "").Count(char.IsAsciiDigit);
+
+    public static bool MatriculaComDigitosSuficientes(string? matricula) =>
+        DigitosDaMatricula(matricula) >= MatriculaDigitosMinimos;
     public const int CursoTamanhoMaximo = 100;
 
     // Usado pelo EF Core.
@@ -34,6 +46,11 @@ public class Estudante : AggregateRoot, IPertenceAoTenant
         if (string.IsNullOrWhiteSpace(nome) || string.IsNullOrWhiteSpace(matricula) || string.IsNullOrWhiteSpace(curso))
         {
             throw new DomainException("Nome, matrícula e curso são obrigatórios.");
+        }
+
+        if (!MatriculaComDigitosSuficientes(matricula))
+        {
+            throw new DomainException(MensagemMatriculaCurta);
         }
 
         Email = NormalizarEmail(email);
@@ -68,6 +85,22 @@ public class Estudante : AggregateRoot, IPertenceAoTenant
     /// <summary>Usuário (login) do estudante; nulo até o primeiro acesso dele ao sistema.</summary>
     public int? UsuarioId { get; private set; }
 
+    public const int QrCodeChaveTamanhoMaximo = 300;
+
+    /// <summary>
+    /// Chave no bucket do S3 da foto do QR Code com que o estudante paga no restaurante
+    /// ("Meu QR Code"); nula sem QR Code.
+    /// </summary>
+    public string? QrCodeChave { get; private set; }
+
+    /// <summary>Troca (ou remove, com nulo) o QR Code. Devolve a chave anterior, para apagar do bucket.</summary>
+    public string? DefinirQrCode(string? chave)
+    {
+        var anterior = QrCodeChave;
+        QrCodeChave = string.IsNullOrWhiteSpace(chave) ? null : chave;
+        return anterior;
+    }
+
     /// <summary>Só estudante com vínculo ativo consome como estudante e envia feedback.</summary>
     public bool EstaAtivo => Vinculo.Id == Vinculo.Ativo.Id;
 
@@ -79,6 +112,11 @@ public class Estudante : AggregateRoot, IPertenceAoTenant
         if (string.IsNullOrWhiteSpace(nome) || string.IsNullOrWhiteSpace(matricula) || string.IsNullOrWhiteSpace(curso))
         {
             throw new DomainException("Nome, matrícula e curso são obrigatórios.");
+        }
+
+        if (!MatriculaComDigitosSuficientes(matricula))
+        {
+            throw new DomainException(MensagemMatriculaCurta);
         }
 
         Nome = nome.Trim();

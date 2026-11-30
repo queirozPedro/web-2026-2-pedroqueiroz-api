@@ -23,6 +23,9 @@ internal sealed class TenantEntityTypeConfiguration : IEntityTypeConfiguration<T
         builder.Property(t => t.Uf).HasMaxLength(2).IsFixedLength().IsRequired();
         builder.Property(t => t.CorPrincipal).HasMaxLength(7).IsFixedLength().IsRequired();
         builder.Property(t => t.CorSecundaria).HasMaxLength(7).IsFixedLength().IsRequired();
+        // Padrão branco: o texto que o app usava antes desta opção (e o que a migration grava).
+        builder.Property(t => t.CorTexto).HasMaxLength(7).IsFixedLength().IsRequired()
+            .HasDefaultValue(Tenant.CorTextoPadrao);
         builder.Property(t => t.FotoChave).HasMaxLength(Tenant.FotoChaveTamanhoMaximo);
 
         // O responsável é provisório (o dado real ainda não está disponível). As cores são
@@ -35,7 +38,8 @@ internal sealed class TenantEntityTypeConfiguration : IEntityTypeConfiguration<T
             Cidade = "Pau dos Ferros",
             Uf = "RN",
             CorPrincipal = "#1b4535",
-            CorSecundaria = "#c2571e"
+            CorSecundaria = "#c2571e",
+            CorTexto = Tenant.CorTextoPadrao
         });
 
         // Horário e preços do almoço e da janta, em colunas da própria tabela Tenants.

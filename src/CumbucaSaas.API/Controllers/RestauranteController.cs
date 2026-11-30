@@ -27,8 +27,12 @@ public sealed class RestauranteController(IMediator mediator, IRestauranteQuerie
     }
 
     /// <param name="Uf">Sigla do estado, ex.: "RN".</param>
-    /// <param name="CorPrincipal">"#RRGGBB" (fundo do menu lateral, com texto branco).</param>
+    /// <param name="CorPrincipal">"#RRGGBB" (fundo do menu lateral).</param>
     /// <param name="CorSecundaria">"#RRGGBB" (item ativo, botões e links).</param>
+    /// <param name="CorTexto">
+    /// "#RRGGBB" do texto sobre a principal e a secundária (contraste de 3:1 com as duas).
+    /// Opcional: sem ela, fica a atual.
+    /// </param>
     /// <param name="Almoco">Horário ("HH:mm:ss") e preços do aluno e do visitante (R$).</param>
     /// <param name="Janta">Idem; a janta abre depois de o almoço terminar.</param>
     public sealed record AtualizarRestauranteRequest(
@@ -40,7 +44,8 @@ public sealed class RestauranteController(IMediator mediator, IRestauranteQuerie
         string CorPrincipal,
         string CorSecundaria,
         TurnoRestauranteDados Almoco,
-        TurnoRestauranteDados Janta);
+        TurnoRestauranteDados Janta,
+        string? CorTexto = null);
 
     /// <summary>Altera os dados do restaurante. Devolve o restaurante atualizado.</summary>
     [Authorize(Policy = Perfis.Funcionario)]
@@ -60,7 +65,8 @@ public sealed class RestauranteController(IMediator mediator, IRestauranteQuerie
                 request.CorPrincipal,
                 request.CorSecundaria,
                 request.Almoco,
-                request.Janta),
+                request.Janta,
+                request.CorTexto),
             cancellationToken);
 
         return resultado.IsFailed
@@ -75,7 +81,7 @@ public sealed class RestauranteController(IMediator mediator, IRestauranteQuerie
         public IFormFile? Foto { get; set; }
     }
 
-    /// <summary>Troca a foto do restaurante (vai para o S3). Devolve o restaurante atualizado.</summary>
+    /// <summary>Troca a logo do restaurante (vai para o S3; o app mostra no lugar da do Cumbuca). Devolve o restaurante atualizado.</summary>
     [Authorize(Policy = Perfis.Funcionario)]
     [HttpPut("foto")]
     [Consumes("multipart/form-data")]
@@ -87,7 +93,7 @@ public sealed class RestauranteController(IMediator mediator, IRestauranteQuerie
     {
         if (request.Foto is null)
         {
-            ModelState.AddModelError(nameof(AlterarFotoRequest.Foto), "Escolha a foto do restaurante.");
+            ModelState.AddModelError(nameof(AlterarFotoRequest.Foto), "Escolha a imagem da logo.");
             return ValidationProblem(ModelState);
         }
 
@@ -101,7 +107,7 @@ public sealed class RestauranteController(IMediator mediator, IRestauranteQuerie
             : Ok(await queries.ObterAsync(cancellationToken));
     }
 
-    /// <summary>Remove a foto do restaurante. Devolve o restaurante atualizado.</summary>
+    /// <summary>Remove a logo do restaurante (o app volta à do Cumbuca). Devolve o restaurante atualizado.</summary>
     [Authorize(Policy = Perfis.Funcionario)]
     [HttpDelete("foto")]
     [ProducesResponseType<RestauranteViewModel>(StatusCodes.Status200OK)]

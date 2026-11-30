@@ -91,6 +91,7 @@ Nome completo, e-mail, data de nascimento e senha, todos obrigatórios.
 | `/api/consumos...` | funcionário |
 | `GET /api/feedbacks`, `GET /api/feedbacks/{id}`, `PATCH /api/feedbacks/{id}/status`, `POST /api/feedbacks/{id}/respostas`, `GET /api/estudantes/{id}/feedbacks` | funcionário |
 | `POST /api/feedbacks`, `GET /api/feedbacks/meus` | estudante |
+| `GET/PUT/DELETE /api/qrcode` (QR Code de pagamento) | estudante com cadastro no RU (sem ele, 409) |
 | `GET /api/categorias-feedback` | qualquer usuário logado |
 | `GET /api/auditoria` | funcionário |
 
@@ -117,13 +118,17 @@ O Restaurante Universitário atendido. Por enquanto existe **um só**, gravado p
 | UF | obrigatória, uma das 27 siglas (gravada em maiúsculas) |
 | Cor principal | `#RRGGBB` (gravada em minúsculas): fundo do menu lateral |
 | Cor secundária | `#RRGGBB`: item ativo do menu, botões e links |
-| Foto | opcional, no S3 |
+| Cor do texto (`CorTexto`) | `#RRGGBB`: texto sobre a principal e a secundária (menu, botões, item ativo); padrão `#ffffff`. Opcional no PUT (sem ela, fica a atual) |
+| Logo (`FotoChave`, rota `/foto`) | opcional, no S3; aparece no topo do menu lateral, com o nome, no lugar da do Cumbuca |
 | Almoço e janta | horário e preços de cada turno, ver abaixo |
 
-- **Cores**: as duas ficam sob texto branco no app, então precisam de **contraste de pelo menos
-  3:1 com o branco** (cálculo da WCAG, `Tenant.ContrasteComBranco`). As cores do seed são as do
-  tema original (`#1b4535` e `#c2571e`). O front grava as cores nas variáveis CSS
-  `--color-sidebar` e `--color-accent` (e deriva `--color-accent-soft`).
+- **Cores**: a principal e a secundária ficam sob a cor do texto, então cada uma precisa de
+  **contraste de pelo menos 3:1 com a cor do texto** (cálculo da WCAG, `Tenant.Contraste`). As
+  cores do seed são as do tema original (`#1b4535`, `#c2571e` e texto `#ffffff`). O front grava as
+  cores nas variáveis CSS `--color-sidebar`, `--color-accent` e `--color-on-brand` (e deriva
+  `--color-accent-soft`); as barras de rolagem também seguem o tema.
+- **Nome e logo no menu**: o topo do menu lateral mostra a logo e o nome do restaurante (até 3
+  linhas; o nome completo fica no `title`). Sem logo, ou com o link vencido, vale a do Cumbuca.
 - **Almoço e janta** (`TurnoRestaurante`, owned, colunas `AlmocoAbertura`, `AlmocoFechamento`,
   `AlmocoPrecoAluno`, `AlmocoPrecoVisitante` e as mesmas de `Janta`): **um horário por turno,
   igual em todos os dias** (sem separar por dia da semana), e **quatro preços**: almoço e janta
@@ -136,7 +141,7 @@ O Restaurante Universitário atendido. Por enquanto existe **um só**, gravado p
     um turno, os **dias futuros** (depois de hoje) desse turno ainda sem produção, caixa ou
     consumo passam a usar o novo; hoje e o passado ficam como foram.
   - Seed: almoço 11:00–13:30 e janta 17:00–19:00 (provisório).
-- **Foto**: `PUT /api/restaurante/foto` (multipart, campo `foto`), JPG, PNG ou WebP até 2 MB, no
+- **Logo**: `PUT /api/restaurante/foto` (multipart, campo `foto`; o nome da rota ficou o antigo), JPG, PNG ou WebP até 2 MB, no
   mesmo bucket privado das fotos de perfil (`Perfil:Bucket`), em `tenants/{id}/foto-{data}.{ext}`;
   a anterior é apagada depois que a nova está gravada, e a nova é apagada se a gravação no banco
   falhar. `DELETE /api/restaurante/foto` remove. O GET devolve um link temporário (1 hora).
@@ -297,6 +302,13 @@ subsídio.
   topo (e um ponto laranja na foto) e não deixa enviar feedback; a API responde 409 no feedback
   e na reserva.
 - **Matrícula e e-mail são únicos** (409).
+- **Matrícula com pelo menos 10 dígitos** (letras, ponto e hífen não contam; até 20 caracteres no
+  total), ao criar ou alterar o cadastro (perfil, conclusão do cadastro, troca para estudante e
+  `POST /api/estudantes`). Cadastros antigos mais curtos continuam até serem alterados.
+- **QR Code de pagamento** ("Meu QR Code", `PUT /api/qrcode`, multipart, campo `imagem`): a foto
+  do QR Code com que o aluno paga, JPG, PNG ou WebP até 2 MB, no bucket das fotos de perfil em
+  `estudantes/{id}` (coluna `Estudantes.QrCodeChave`). `GET` devolve `{ imagemUrl }` (link de 1
+  hora ou nulo) e `DELETE` remove. Só o próprio aluno vê.
 - Começa com vínculo **ativo**. Vínculo `inativo` (formatura, trancamento...) não consome como
   estudante nem envia feedback.
 - Tipo de subsídio: `padrao` paga o preço do aluno; `isento` não paga (por exemplo, auxílio
@@ -387,7 +399,8 @@ concluído), perfil, data de criação e `CadastroConcluidoEm` (UTC; nulo = cada
 Tela "Meu perfil" no front (`/perfil`), para funcionário, estudante e visitante federado.
 - `PUT /profile` (multipart/form-data): nome completo e data de nascimento (mesmas regras do
   cadastro) e, opcional, a **foto** (JPG, PNG ou WebP, até 2 MB).
-- **Estudante**: também `matricula` (obrigatória, até 20, só letras, números, ponto e hífen;
+- **Estudante**: também `matricula` (obrigatória, até 20, só letras, números, ponto e hífen, com
+  pelo menos 10 dígitos;
   **única**, 409 se for de outro aluno) e `curso` (obrigatório, até 100). Criam ou atualizam o
   cadastro do RU (ver Estudante). O funcionário não manda esses campos.
 - `GET /profile` e `GET /api/usuarios/me` devolvem `matricula` e `curso` (nulos para o

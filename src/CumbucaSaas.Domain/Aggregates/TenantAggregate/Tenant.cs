@@ -7,7 +7,7 @@ namespace CumbucaSaas.Domain.Aggregates.TenantAggregate;
 
 /// <summary>
 /// Restaurante Universitário atendido pelo sistema: nome, local, horário e preços do almoço
-/// e da janta, foto e cores do app. Usuários, estudantes, cardápios, o calendário, consumos
+/// e da janta, logo e cores do app. Usuários, estudantes, cardápios, o calendário, consumos
 /// e feedbacks pertencem a um tenant pela coluna TenantId (sem navegação, como entre
 /// agregados). Por enquanto existe um só (gravado pela migration) e todo usuário entra nele.
 /// </summary>
@@ -20,10 +20,14 @@ public class Tenant : AggregateRoot
     public const int FotoChaveTamanhoMaximo = 300;
 
     /// <summary>
-    /// Contraste mínimo das cores com o texto branco (o menu lateral e o item ativo/botões
-    /// têm texto branco): 3:1, o mínimo da WCAG para componentes e texto em destaque.
+    /// Contraste mínimo entre a cor do texto e as cores principal e secundária (o texto do
+    /// menu lateral e dos botões fica sobre elas): 3:1, o mínimo da WCAG para componentes e
+    /// texto em destaque.
     /// </summary>
-    public const double ContrasteMinimoComBranco = 3.0;
+    public const double ContrasteMinimo = 3.0;
+
+    /// <summary>Cor do texto até o funcionário escolher outra (a de antes desta opção).</summary>
+    public const string CorTextoPadrao = "#ffffff";
 
     /// <summary>Tenant em que todo usuário novo entra, até existir a divisão entre tenants.</summary>
     public const int PadraoId = 1;
@@ -45,6 +49,7 @@ public class Tenant : AggregateRoot
         Uf = null!;
         CorPrincipal = null!;
         CorSecundaria = null!;
+        CorTexto = null!;
         Almoco = null!;
         Janta = null!;
     }
@@ -67,7 +72,13 @@ public class Tenant : AggregateRoot
     /// <summary>"#rrggbb": destaques (item ativo do menu, botões, links).</summary>
     public string CorSecundaria { get; private set; }
 
-    /// <summary>Chave da foto no bucket do S3; nula sem foto.</summary>
+    /// <summary>"#rrggbb": texto sobre a cor principal (menu lateral) e a secundária (botões, item ativo).</summary>
+    public string CorTexto { get; private set; }
+
+    /// <summary>
+    /// Chave da logo no bucket do S3; nula sem logo (o app mostra a do Cumbuca). A coluna
+    /// guarda o nome antigo (foto).
+    /// </summary>
     public string? FotoChave { get; private set; }
 
     /// <summary>Horário e preços do almoço (iguais todos os dias).</summary>
@@ -98,20 +109,26 @@ public class Tenant : AggregateRoot
         Uf = uf.Trim().ToUpperInvariant();
     }
 
-    public void DefinirCores(string principal, string secundaria)
+    /// <summary>
+    /// Cores do app. A do texto fica sobre a principal e a secundária, então precisa de
+    /// contraste de pelo menos <see cref="ContrasteMinimo"/> com as duas.
+    /// </summary>
+    public void DefinirCores(string principal, string secundaria, string texto)
     {
-        if (!CorValida(principal) || !CorValida(secundaria))
+        if (!CorValida(principal) || !CorValida(secundaria) || !CorValida(texto))
         {
             throw new DomainException("As cores precisam estar no formato #RRGGBB.");
         }
 
-        if (!ContrasteSuficiente(principal) || !ContrasteSuficiente(secundaria))
+        if (!ContrasteSuficiente(principal, texto) || !ContrasteSuficiente(secundaria, texto))
         {
-            throw new DomainException("As cores precisam ser escuras o bastante para o texto branco ficar legível.");
+            throw new DomainException(
+                "A cor do texto precisa contrastar com a principal e a secundária para ficar legível.");
         }
 
         CorPrincipal = principal.ToLowerInvariant();
         CorSecundaria = secundaria.ToLowerInvariant();
+        CorTexto = texto.ToLowerInvariant();
     }
 
     /// <summary>O almoço precisa terminar antes de a janta abrir.</summary>
@@ -126,7 +143,7 @@ public class Tenant : AggregateRoot
         Janta = janta;
     }
 
-    /// <summary>Troca (ou remove, com nulo) a foto. Devolve a chave anterior, para apagar do bucket.</summary>
+    /// <summary>Troca (ou remove, com nulo) a logo. Devolve a chave anterior, para apagar do bucket.</summary>
     public string? DefinirFoto(string? chave)
     {
         var anterior = FotoChave;
@@ -139,8 +156,8 @@ public class Tenant : AggregateRoot
     public static bool UfValida(string? uf) =>
         uf is not null && Ufs.Contains(uf.Trim().ToUpperInvariant());
 
-    /// <summary>Contraste (WCAG) entre a cor e o branco, de 1 a 21.</summary>
-    public static double ContrasteComBranco(string cor)
+    /// <summary>Luminância relativa (WCAG) de "#rrggbb", de 0 (preto) a 1 (branco).</summary>
+    private static double Luminancia(string cor)
     {
         static double Canal(string hex)
         {
@@ -148,12 +165,19 @@ public class Tenant : AggregateRoot
             return valor <= 0.03928 ? valor / 12.92 : Math.Pow((valor + 0.055) / 1.055, 2.4);
         }
 
-        var luminancia = 0.2126 * Canal(cor.Substring(1, 2))
-                         + 0.7152 * Canal(cor.Substring(3, 2))
-                         + 0.0722 * Canal(cor.Substring(5, 2));
-        return 1.05 / (luminancia + 0.05);
+        return 0.2126 * Canal(cor.Substring(1, 2))
+               + 0.7152 * Canal(cor.Substring(3, 2))
+               + 0.0722 * Canal(cor.Substring(5, 2));
     }
 
-    public static bool ContrasteSuficiente(string? cor) =>
-        CorValida(cor) && ContrasteComBranco(cor!) >= ContrasteMinimoComBranco;
+    /// <summary>Contraste (WCAG) entre duas cores "#rrggbb", de 1 a 21 (a ordem não importa).</summary>
+    public static double Contraste(string cor1, string cor2)
+    {
+        var a = Luminancia(cor1);
+        var b = Luminancia(cor2);
+        return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+    }
+
+    public static bool ContrasteSuficiente(string? fundo, string? texto) =>
+        CorValida(fundo) && CorValida(texto) && Contraste(fundo!, texto!) >= ContrasteMinimo;
 }

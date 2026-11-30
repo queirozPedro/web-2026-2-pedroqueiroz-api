@@ -20,7 +20,8 @@ public sealed class CadastrarEstudanteCommandValidator : AbstractValidator<Cadas
     public CadastrarEstudanteCommandValidator()
     {
         RuleFor(c => c.Nome).NotEmpty().MaximumLength(Estudante.NomeTamanhoMaximo);
-        RuleFor(c => c.Matricula).NotEmpty().MaximumLength(Estudante.MatriculaTamanhoMaximo);
+        RuleFor(c => c.Matricula).NotEmpty().MaximumLength(Estudante.MatriculaTamanhoMaximo)
+            .Must(Estudante.MatriculaComDigitosSuficientes).WithMessage(Estudante.MensagemMatriculaCurta);
         RuleFor(c => c.Curso).NotEmpty().MaximumLength(Estudante.CursoTamanhoMaximo);
 
         RuleFor(c => c.Email)

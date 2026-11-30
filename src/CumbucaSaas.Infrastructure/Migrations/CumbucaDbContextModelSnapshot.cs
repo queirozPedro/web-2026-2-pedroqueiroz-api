@@ -284,6 +284,10 @@ namespace CumbucaSaas.Infrastructure.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<string>("QrCodeChave")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<int>("TenantId")
                         .HasColumnType("integer");
 
@@ -580,6 +584,14 @@ namespace CumbucaSaas.Infrastructure.Migrations
                         .HasColumnType("character(7)")
                         .IsFixedLength();
 
+                    b.Property<string>("CorTexto")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(7)
+                        .HasColumnType("character(7)")
+                        .HasDefaultValue("#ffffff")
+                        .IsFixedLength();
+
                     b.Property<string>("Endereco")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -615,6 +627,7 @@ namespace CumbucaSaas.Infrastructure.Migrations
                             Cidade = "Pau dos Ferros",
                             CorPrincipal = "#1b4535",
                             CorSecundaria = "#c2571e",
+                            CorTexto = "#ffffff",
                             Nome = "Restaurante Universitário: Ufersa - Campus Pau dos Ferros",
                             NomeResponsavel = "Pedro Andrade",
                             Uf = "RN"

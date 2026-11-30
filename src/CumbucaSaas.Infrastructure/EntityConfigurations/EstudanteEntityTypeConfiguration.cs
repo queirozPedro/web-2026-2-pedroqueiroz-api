@@ -21,6 +21,7 @@ internal sealed class EstudanteEntityTypeConfiguration : IEntityTypeConfiguratio
         builder.Property(e => e.Email).HasMaxLength(Estudante.EmailTamanhoMaximo).IsRequired();
         builder.Property(e => e.Matricula).HasMaxLength(Estudante.MatriculaTamanhoMaximo).IsRequired();
         builder.Property(e => e.Curso).HasMaxLength(Estudante.CursoTamanhoMaximo).IsRequired();
+        builder.Property(e => e.QrCodeChave).HasMaxLength(Estudante.QrCodeChaveTamanhoMaximo);
 
         // Enumerations são gravadas pelo Id.
         builder.Property(e => e.Vinculo)

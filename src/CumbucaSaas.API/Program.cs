@@ -166,6 +166,7 @@ builder.Services.AddScoped<IValidator<TrocarPerfilCommand>, TrocarPerfilCommandV
 builder.Services.AddScoped<IValidator<AtualizarPerfilCommand>, AtualizarPerfilCommandValidator>();
 builder.Services.AddScoped<IValidator<AtualizarRestauranteCommand>, AtualizarRestauranteCommandValidator>();
 builder.Services.AddScoped<IValidator<AlterarFotoRestauranteCommand>, AlterarFotoRestauranteCommandValidator>();
+builder.Services.AddScoped<IValidator<AlterarQrCodeCommand>, AlterarQrCodeCommandValidator>();
 
 // Queries: leitura direta (Dapper), sempre filtrada pelo tenant da requisição.
 var connectionString = builder.Configuration.GetConnectionString(DependencyInjection.ConnectionStringName)!;

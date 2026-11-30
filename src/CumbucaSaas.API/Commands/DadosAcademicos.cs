@@ -33,6 +33,11 @@ internal static class DadosAcademicos
             return Result.Fail(new ValidacaoError("Matricula", "Informe sua matrícula."));
         }
 
+        if (!Estudante.MatriculaComDigitosSuficientes(matricula))
+        {
+            return Result.Fail(new ValidacaoError("Matricula", Estudante.MensagemMatriculaCurta));
+        }
+
         if (string.IsNullOrEmpty(curso))
         {
             return Result.Fail(new ValidacaoError("Curso", "Informe seu curso."));

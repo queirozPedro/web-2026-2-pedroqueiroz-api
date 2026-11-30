@@ -11,7 +11,7 @@ namespace CumbucaSaas.API.Commands;
 
 /// <summary>
 /// PUT /api/restaurante/foto (com a foto) e DELETE /api/restaurante/foto (Foto nula): troca
-/// ou remove a foto do restaurante. A foto vai para o bucket do perfil, em "tenants/{id}".
+/// ou remove a logo do restaurante. A logo vai para o bucket do perfil, em "tenants/{id}".
 /// </summary>
 public sealed record AlterarFotoRestauranteCommand(FotoEnviada? Foto) : IRequest<Result>;
 
@@ -24,12 +24,12 @@ public sealed class AlterarFotoRestauranteCommandValidator : AbstractValidator<A
             RuleFor(c => c.Foto!.ContentType)
                 .Must(tipo => PerfilOptions.TiposFoto.ContainsKey(tipo))
                 .OverridePropertyName("Foto")
-                .WithMessage("A foto precisa ser JPG, PNG ou WebP.");
+                .WithMessage("A logo precisa ser JPG, PNG ou WebP.");
 
             RuleFor(c => c.Foto!.Tamanho)
                 .InclusiveBetween(1, PerfilOptions.FotoTamanhoMaximo)
                 .OverridePropertyName("Foto")
-                .WithMessage($"A foto pode ter no máximo {PerfilOptions.FotoTamanhoMaximo / (1024 * 1024)} MB.");
+                .WithMessage($"A logo pode ter no máximo {PerfilOptions.FotoTamanhoMaximo / (1024 * 1024)} MB.");
         });
     }
 }
