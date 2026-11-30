@@ -162,6 +162,7 @@ builder.Services.AddScoped<IValidator<CancelarConsumoCommand>, CancelarConsumoCo
 builder.Services.AddScoped<IValidator<EnviarFeedbackCommand>, EnviarFeedbackCommandValidator>();
 builder.Services.AddScoped<IValidator<CadastrarFuncionarioCommand>, CadastrarFuncionarioCommandValidator>();
 builder.Services.AddScoped<IValidator<ConcluirCadastroCommand>, ConcluirCadastroCommandValidator>();
+builder.Services.AddScoped<IValidator<TrocarPerfilCommand>, TrocarPerfilCommandValidator>();
 builder.Services.AddScoped<IValidator<AtualizarPerfilCommand>, AtualizarPerfilCommandValidator>();
 builder.Services.AddScoped<IValidator<AtualizarRestauranteCommand>, AtualizarRestauranteCommandValidator>();
 builder.Services.AddScoped<IValidator<AlterarFotoRestauranteCommand>, AlterarFotoRestauranteCommandValidator>();

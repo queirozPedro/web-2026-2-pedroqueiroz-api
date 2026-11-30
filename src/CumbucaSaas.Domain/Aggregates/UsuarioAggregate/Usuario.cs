@@ -131,7 +131,7 @@ public class Usuario : AggregateRoot, IPertenceAoTenant
 
     /// <summary>
     /// Primeiro acesso pelo Google: a pessoa diz se é estudante do campus ou visitante
-    /// federado. Só uma vez; depois, só a equipe muda.
+    /// federado. Só uma vez; depois, a troca é por <see cref="TrocarPerfil"/>.
     /// </summary>
     public void EscolherPerfil(Perfil perfil, DateTime agoraUtc)
     {
@@ -147,6 +147,25 @@ public class Usuario : AggregateRoot, IPertenceAoTenant
 
         Perfil = perfil;
         PerfilEscolhidoEm = agoraUtc;
+    }
+
+    /// <summary>
+    /// Quem entra pelo Google troca entre estudante do campus e visitante federado em "Meu
+    /// perfil" (por exemplo, ao entrar ou sair de um curso). O funcionário não troca.
+    /// </summary>
+    public void TrocarPerfil(Perfil perfil)
+    {
+        if (!Perfil.LoginGoogle || !perfil.LoginGoogle)
+        {
+            throw new DomainException("Só quem entra com o Google institucional troca entre estudante e visitante.");
+        }
+
+        if (!PerfilEscolhido)
+        {
+            throw new DomainException("Conclua o cadastro antes de trocar o perfil.");
+        }
+
+        Perfil = perfil;
     }
 
     /// <summary>Nome completo e data de nascimento, obrigatórios para acessar o sistema.</summary>

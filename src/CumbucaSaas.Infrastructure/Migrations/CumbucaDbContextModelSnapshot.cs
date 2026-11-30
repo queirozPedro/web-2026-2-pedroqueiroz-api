@@ -747,8 +747,19 @@ namespace CumbucaSaas.Infrastructure.Migrations
                                 .HasMaxLength(500)
                                 .HasColumnType("character varying(500)");
 
+                            b1.Property<int?>("PessoasAtendidas")
+                                .HasColumnType("integer");
+
                             b1.Property<int>("QuantidadeProduzida")
                                 .HasColumnType("integer");
+
+                            b1.Property<decimal?>("QuilosProduzidos")
+                                .HasPrecision(8, 2)
+                                .HasColumnType("numeric(8,2)");
+
+                            b1.Property<decimal?>("QuilosSobra")
+                                .HasPrecision(8, 2)
+                                .HasColumnType("numeric(8,2)");
 
                             b1.HasKey("CalendarioRefeicaoId");
 

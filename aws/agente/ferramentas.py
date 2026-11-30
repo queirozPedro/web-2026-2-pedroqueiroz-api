@@ -265,7 +265,7 @@ def ferramentas_da_api(api_url: str, token: str) -> list[Callable[..., Any]]:
 
     @tool
     def listar_pratos() -> str:
-        """Pratos cadastrados com tipo (principal, guarnição, salada, sobremesa, bebida), descrição e alergênicos."""
+        """Pratos cadastrados com tipo (proteína, proteína vegetariana, guarnição, salada, sobremesa, bebida, outros), descrição e alergênicos."""
         pratos = get("/api/pratos")
         if isinstance(pratos, dict):
             return _json(pratos)

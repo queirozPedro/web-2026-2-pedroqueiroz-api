@@ -13,7 +13,8 @@ namespace CumbucaSaas.API.Queries;
  * que já teve algum movimento (produção, consumo ou caixa):
  *
  *   produzido    Producoes.QuantidadeProduzida (0 enquanto não registrada)
- *   servido      quantidade de RegistrosConsumo do turno
+ *   servido      quantidade de RegistrosConsumo do turno; sem nenhum, as pessoas que
+ *                comeram informadas na produção (Producoes.PessoasAtendidas)
  *   excedente    produzido - servido (nunca negativo)
  *   estudantes   consumos com TipoCliente = estudante; externos idem
  *   estimado     soma do ValorPago dos consumos (preço do cardápio x tipo de cliente)
@@ -28,6 +29,7 @@ public sealed class DashboardQueries(string connectionString, ITenantAtual tenan
     private const string SqlRegistros = """
         SELECT c."Data", c."TurnoId",
                COALESCE(pr."QuantidadeProduzida", 0) AS "Produzido",
+               pr."PessoasAtendidas" AS "PessoasAtendidas",
                COUNT(r."Id") AS "Servido",
                COUNT(r."Id") FILTER (WHERE r."TipoClienteId" = @estudante) AS "Estudantes",
                COUNT(r."Id") FILTER (WHERE r."TipoClienteId" = @externo) AS "Externos",
@@ -45,7 +47,7 @@ public sealed class DashboardQueries(string connectionString, ITenantAtual tenan
         LEFT JOIN "RegistrosConsumo" r ON r."CalendarioRefeicaoId" = c."Id"
         {1}
         GROUP BY c."Id", c."Data", c."TurnoId", c."Abertura",
-                 pr."QuantidadeProduzida", fc."ValorDinheiro", fc."ValorPix"
+                 pr."QuantidadeProduzida", pr."PessoasAtendidas", fc."ValorDinheiro", fc."ValorPix"
         HAVING pr."QuantidadeProduzida" IS NOT NULL
             OR fc."ValorDinheiro" IS NOT NULL
             OR COUNT(r."Id") > 0
@@ -117,7 +119,8 @@ public sealed class DashboardQueries(string connectionString, ITenantAtual tenan
     private static RegistroTurnoViewModel MapearRegistro(LinhaRegistro linha)
     {
         var produzido = linha.Produzido;
-        var servido = (int)linha.Servido;
+        // Sem o ponto de venda no front, a contagem da equipe (registro diário) faz as vezes dos consumos.
+        var servido = linha.Servido > 0 ? (int)linha.Servido : linha.PessoasAtendidas ?? 0;
 
         // Caixa fechado: vale o que foi contado. Ainda aberto: o que os consumos somam.
         var dinheiro = linha.DinheiroCaixa ?? linha.DinheiroConsumos;
@@ -144,6 +147,7 @@ public sealed class DashboardQueries(string connectionString, ITenantAtual tenan
         public DateTime Data { get; init; }
         public int TurnoId { get; init; }
         public int Produzido { get; init; }
+        public int? PessoasAtendidas { get; init; }
         public long Servido { get; init; }
         public long Estudantes { get; init; }
         public long Externos { get; init; }

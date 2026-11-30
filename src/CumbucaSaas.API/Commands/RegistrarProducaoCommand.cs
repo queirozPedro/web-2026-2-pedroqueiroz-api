@@ -6,11 +6,17 @@ using MediatR;
 
 namespace CumbucaSaas.API.Commands;
 
-/// <summary>Funcionário informa quantas refeições foram produzidas no turno (cria ou corrige).</summary>
+/// <summary>
+/// Funcionário registra a produção do turno (cria ou corrige): refeições produzidas e, se
+/// quiser, quilos produzidos, quilos de sobra e quantas pessoas comeram.
+/// </summary>
 public sealed record RegistrarProducaoCommand(
     int CalendarioRefeicaoId,
     int QuantidadeProduzida,
-    string? Observacoes) : IRequest<Result<Unit>>;
+    string? Observacoes,
+    decimal? QuilosProduzidos = null,
+    decimal? QuilosSobra = null,
+    int? PessoasAtendidas = null) : IRequest<Result<Unit>>;
 
 public sealed class RegistrarProducaoCommandValidator : AbstractValidator<RegistrarProducaoCommand>
 {
@@ -19,6 +25,19 @@ public sealed class RegistrarProducaoCommandValidator : AbstractValidator<Regist
         RuleFor(c => c.CalendarioRefeicaoId).GreaterThan(0);
         RuleFor(c => c.QuantidadeProduzida).GreaterThanOrEqualTo(0);
         RuleFor(c => c.Observacoes).MaximumLength(Producao.ObservacoesTamanhoMaximo);
+        RuleFor(c => c.QuilosProduzidos)
+            .InclusiveBetween(0, Producao.QuilosMaximo)
+            .PrecisionScale(8, 2, true)
+            .WithMessage($"Informe os quilos produzidos entre 0 e {Producao.QuilosMaximo:N0}, com até 2 casas.");
+        RuleFor(c => c.QuilosSobra)
+            .InclusiveBetween(0, Producao.QuilosMaximo)
+            .PrecisionScale(8, 2, true)
+            .WithMessage($"Informe os quilos de sobra entre 0 e {Producao.QuilosMaximo:N0}, com até 2 casas.");
+        RuleFor(c => c.QuilosSobra)
+            .LessThanOrEqualTo(c => c.QuilosProduzidos)
+            .When(c => c.QuilosProduzidos is not null && c.QuilosSobra is not null)
+            .WithMessage("A sobra não pode passar do que foi produzido.");
+        RuleFor(c => c.PessoasAtendidas).GreaterThanOrEqualTo(0);
     }
 }
 
@@ -36,7 +55,12 @@ public sealed class RegistrarProducaoCommandHandler(
                 $"Turno {command.CalendarioRefeicaoId} não encontrado no calendário."));
         }
 
-        calendario.RegistrarProducao(command.QuantidadeProduzida, command.Observacoes);
+        calendario.RegistrarProducao(
+            command.QuantidadeProduzida,
+            command.QuilosProduzidos,
+            command.QuilosSobra,
+            command.PessoasAtendidas,
+            command.Observacoes);
         await calendarios.UnitOfWork.SaveEntitiesAsync(cancellationToken);
 
         await notificador.NotificarAsync("dashboard-atualizado", cancellationToken);

@@ -62,7 +62,7 @@ public sealed class FerramentasAssistente(
             []),
         Funcao(
             "listar_pratos",
-            "Pratos cadastrados com tipo (principal, guarnição, salada, sobremesa, bebida), descrição, alergênicos e em quantos cardápios aparecem.",
+            "Pratos cadastrados com tipo (proteína, proteína vegetariana, guarnição, salada, sobremesa, bebida, outros), descrição, alergênicos e em quantos cardápios aparecem.",
             new JsonObject(),
             []),
         Funcao(

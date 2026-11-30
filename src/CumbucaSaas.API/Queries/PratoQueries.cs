@@ -9,7 +9,8 @@ namespace CumbucaSaas.API.Queries;
 public sealed record AlergenoViewModel(int Id, string Nome);
 
 /// <summary>
-/// Prato do restaurante. Tipo: "principal", "guarnicao", "salada", "sobremesa" ou "bebida".
+/// Prato do restaurante. Tipo: "proteina", "proteina_vegetariana", "guarnicao", "salada",
+/// "sobremesa", "bebida" ou "outros".
 /// Alergenos: os nomes, em ordem. Cardapios: em quantos cardápios ele está.
 /// </summary>
 public sealed record PratoViewModel(
@@ -25,7 +26,7 @@ public sealed record PratoDoCardapioViewModel(int Id, string Nome, string Tipo, 
 
 public interface IPratoQueries
 {
-    /// <summary>Por tipo (principal primeiro) e nome.</summary>
+    /// <summary>Por tipo (na ordem da refeição, proteína primeiro) e nome.</summary>
     Task<IReadOnlyList<PratoViewModel>> ListarAsync(CancellationToken cancellationToken = default);
 
     Task<PratoViewModel?> ObterPorIdAsync(int id, CancellationToken cancellationToken = default);
@@ -47,7 +48,7 @@ public sealed class PratoQueries(string connectionString, ITenantAtual tenantAtu
     {
         await using var conexao = new NpgsqlConnection(connectionString);
         var linhas = (await conexao.QueryAsync<Linha>(new CommandDefinition(
-            SqlBase + "\nORDER BY p.\"TipoId\", p.\"Nome\"",
+            SqlBase + "\nORDER BY array_position(ARRAY[" + string.Join(",", TipoPrato.Ordem) + "], p.\"TipoId\"), p.\"Nome\"",
             new { tenantId = tenantAtual.Obrigatorio() },
             cancellationToken: cancellationToken))).ToList();
 

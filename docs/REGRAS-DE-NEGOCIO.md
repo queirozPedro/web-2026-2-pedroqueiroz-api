@@ -71,6 +71,7 @@ Nome completo, e-mail, data de nascimento e senha, todos obrigatórios.
 | `POST /api/cadastro` | anônimo |
 | `GET /api/usuarios/me` | qualquer token válido (mesmo sem perfil) |
 | `PUT /api/usuarios/me/cadastro` | com perfil, mesmo com o cadastro incompleto |
+| `PUT /api/usuarios/me/perfil` (trocar entre estudante e visitante) | estudante ou visitante federado (o funcionário recebe 409) |
 | `GET /profile`, `PUT /profile` | funcionário, estudante ou visitante federado (rotas próprias no API Gateway) |
 | `GET /api/restaurante` | qualquer usuário logado (o front aplica as cores do restaurante) |
 | `PUT /api/restaurante`, `PUT/DELETE /api/restaurante/foto` | funcionário |
@@ -210,8 +211,8 @@ quiser. É uma **lista de pratos** (tela Pratos), na ordem em que aparecem. **N�
 |---|---|
 | Nome | obrigatório, até 100; **único por restaurante e turno**, sem diferenciar maiúsculas (409) |
 | Turno | `almoco` ou `janta`; **não muda** depois de criado |
-| Pratos (`pratoIds`) | de 1 a 20 pratos do restaurante, sem repetir; a ordem enviada é a ordem do cardápio (o front ordena por tipo: principal, guarnição, salada, sobremesa, bebida) |
-| Categoria nutricional | obrigatória, até 60 (texto livre: "Tradicional", "Vegetariano"...) |
+| Pratos (`pratoIds`) | de 1 a 20 pratos do restaurante, sem repetir o mesmo prato, mas **com quantos pratos do mesmo tipo quiser** (ex.: duas proteínas); a ordem enviada é a ordem do cardápio (o front ordena por tipo: proteína, proteína vegetariana, guarnição, salada, sobremesa, bebida, outros) |
+| Categoria (`categoriaNutricional` na API) | obrigatória, até 60 (texto livre: "Tradicional", "Vegetariano"...); a tela chama só de "Categoria" |
 
 - Editar vale para **todos os dias** em que o cardápio está. Consumos já registrados guardam o
   valor pago e não mudam.
@@ -225,7 +226,7 @@ Cadastrado uma vez na tela **Pratos** e usado em quantos cardápios quiser.
 | Campo | Regra |
 |---|---|
 | Nome | obrigatório, até 100; **único por restaurante**, sem diferenciar maiúsculas (409) |
-| Tipo | `principal`, `guarnicao`, `salada`, `sobremesa` ou `bebida` |
+| Tipo | `proteina`, `proteina_vegetariana`, `guarnicao`, `salada`, `sobremesa`, `bebida` ou `outros` (Ids 6, 7, 2, 3, 4, 5 e 8). O antigo `principal` (Id 1) foi retirado e os pratos dele viraram `outros` (migration `TiposDePratoERegistroDiario`) |
 | Descrição | opcional, até 300 |
 | Alergênicos (`alergenoIds`) | Ids de `GET /api/alergenos` (lista vazia se não tiver) |
 
@@ -262,8 +263,19 @@ Comunicado do restaurante para os estudantes: título (até 100), mensagem (até
   mais naquele navegador. Mudanças avisam pelo WebSocket (`avisos-atualizados`).
 
 ### Produção (`Producao`, tabela `Producoes`, 1 para 1 com o turno)
-Quantidade de refeições **produzidas** no turno (≥ 0) e observações.
-- **O servido não é digitado aqui**: é a contagem dos registros de consumo do turno.
+Registrada na tela **Registro diário** do funcionário (`PUT /api/calendario/{id}/producao`), que
+também fecha o caixa do turno.
+
+| Campo | Regra |
+|---|---|
+| `quantidadeProduzida` | obrigatória: refeições produzidas, inteiro ≥ 0 |
+| `quilosProduzidos` | opcional: quilos de comida feitos, 0 a 10.000, 2 casas |
+| `quilosSobra` | opcional: quilos que sobraram, 0 a 10.000, 2 casas; **não passa** dos produzidos |
+| `pessoasAtendidas` | opcional: pessoas que comeram, contadas pela equipe, inteiro ≥ 0 |
+| `observacoes` | opcional, até 500 |
+
+- **O servido do dashboard** é a contagem dos registros de consumo do turno; **sem nenhum
+  consumo registrado**, vale `pessoasAtendidas` (o ponto de venda ainda não tem tela).
 - Excedente = produzido − servido (nunca negativo), calculado na leitura.
 
 ### Fechamento de caixa (`FechamentoCaixa`, tabela `FechamentosCaixa`, 1 para 1 com o turno)
@@ -349,6 +361,12 @@ concluído), perfil, data de criação e `CadastroConcluidoEm` (UTC; nulo = cada
   login.
 - `GET /api/usuarios/me` devolve `perfilEscolhido` (falso até a escolha) e `cadastroCompleto`
   só é verdadeiro com o perfil escolhido.
+- **Trocar depois** (`PUT /api/usuarios/me/perfil` `{ perfil, matricula?, curso? }`, card "Tipo de
+  conta" em "Meu perfil"): quem entrou pelo Google passa de estudante para visitante federado e
+  volta quando quiser. Ao virar visitante o cadastro do RU **fica guardado** (o visitante não
+  reserva nem avalia). Para virar estudante, com cadastro do RU para o e-mail os dados são
+  reaproveitados (matrícula e curso, se vierem, corrigem); sem cadastro, matrícula e curso são
+  obrigatórios e criam um (409 se a matrícula for de outro).
 - Contas anteriores a esta regra ficaram com o cadastro incompleto e passam pela mesma tela.
 
 ### Perfil do usuário (`GET/PUT /profile`, DynamoDB + S3)
@@ -425,7 +443,7 @@ front (`cumbuca-web/src/app/pages/dashboard/dashboard.utils.ts`).
 | Campo | Regra |
 |---|---|
 | `produzido` | Produção do turno (0 enquanto não registrada) |
-| `servido` | quantidade de consumos do turno |
+| `servido` | quantidade de consumos do turno; sem consumo, as pessoas que comeram informadas no registro diário |
 | `excedente` | produzido − servido, mínimo 0 |
 | `estudantes` / `externos` | consumos por tipo de cliente |
 | `estimado` | soma do valor pago dos consumos (clientes × preço do restaurante no turno) |
@@ -491,8 +509,10 @@ fica nos **User Secrets** (`ConnectionStrings:CumbucaDb`), e na Lambda em
 
 ## 5. Pendências conhecidas
 
-- **Telas de cadastro no front**: produção, caixa, ponto de venda (consumo). Hoje só pelo
-  Swagger. O aluno se cadastra sozinho no perfil; o funcionário ainda não muda vínculo nem
+- **Telas de cadastro no front**: ponto de venda (consumo). Hoje só pelo Swagger (produção e
+  caixa já têm o Registro diário).
+- **Quilos no dashboard**: quilos produzidos e de sobra são gravados, mas ainda não viram
+  indicador (o excedente segue em refeições). O aluno se cadastra sozinho no perfil; o funcionário ainda não muda vínculo nem
   subsídio pela tela (só `PATCH /api/estudantes/{id}/vinculo` no Swagger).
 - **Reservas no dashboard**: usar a contagem de reservas na estimativa de produção (hoje ela só
   aparece no calendário).

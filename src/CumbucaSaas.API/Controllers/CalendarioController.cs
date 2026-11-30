@@ -150,9 +150,18 @@ public sealed class CalendarioController(IMediator mediator, ICalendarioQueries 
         return this.ParaResposta(resultado, NoContent);
     }
 
-    public sealed record ProducaoRequest(int QuantidadeProduzida, string? Observacoes);
+    /// <param name="QuantidadeProduzida">Refeições produzidas (obrigatório, 0 ou mais).</param>
+    /// <param name="QuilosProduzidos">Opcional: quilos de comida feitos (até 2 casas).</param>
+    /// <param name="QuilosSobra">Opcional: quilos que sobraram (não passa do produzido).</param>
+    /// <param name="PessoasAtendidas">Opcional: pessoas que comeram, contadas pela equipe.</param>
+    public sealed record ProducaoRequest(
+        int QuantidadeProduzida,
+        string? Observacoes,
+        decimal? QuilosProduzidos = null,
+        decimal? QuilosSobra = null,
+        int? PessoasAtendidas = null);
 
-    /// <summary>Cria ou corrige a produção do turno.</summary>
+    /// <summary>Cria ou corrige a produção do turno (tela "Registro diário").</summary>
     [Authorize(Policy = Perfis.Funcionario)]
     [HttpPut("{id:int}/producao")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -164,7 +173,9 @@ public sealed class CalendarioController(IMediator mediator, ICalendarioQueries 
         CancellationToken cancellationToken)
     {
         var resultado = await mediator.Send(
-            new RegistrarProducaoCommand(id, request.QuantidadeProduzida, request.Observacoes),
+            new RegistrarProducaoCommand(
+                id, request.QuantidadeProduzida, request.Observacoes,
+                request.QuilosProduzidos, request.QuilosSobra, request.PessoasAtendidas),
             cancellationToken);
 
         return this.ParaResposta(resultado, NoContent);

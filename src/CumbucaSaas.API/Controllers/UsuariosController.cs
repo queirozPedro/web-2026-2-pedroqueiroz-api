@@ -61,6 +61,31 @@ public sealed class UsuariosController(IMediator mediator, IUsuarioQueries queri
         return Ok(await queries.ObterAsync(id, cancellationToken) ?? semAcesso);
     }
 
+    /// <param name="Perfil">"estudante" ou "visitante".</param>
+    /// <param name="Matricula">
+    /// Para virar estudante: obrigatória se ainda não houver cadastro no RU com o seu e-mail.
+    /// </param>
+    /// <param name="Curso">Igual à matrícula.</param>
+    public sealed record TrocarPerfilRequest(string Perfil, string? Matricula = null, string? Curso = null);
+
+    /// <summary>
+    /// Quem entra pelo Google troca entre estudante do campus e visitante federado. O
+    /// funcionário recebe 409. Ao virar visitante o cadastro do RU fica guardado.
+    /// </summary>
+    [HttpPut("me/perfil")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [Authorize(Policy = Perfis.ComPerfil)]
+    public async Task<IActionResult> TrocarPerfil(TrocarPerfilRequest request, CancellationToken cancellationToken)
+    {
+        var resultado = await mediator.Send(
+            new TrocarPerfilCommand(User.FindFirst("sub")?.Value ?? "", request.Perfil, request.Matricula, request.Curso),
+            cancellationToken);
+
+        return this.ParaResposta(resultado, NoContent);
+    }
+
     /// <param name="Perfil">
     /// Só no primeiro acesso pelo Google (obrigatório): "estudante" (do campus) ou "visitante"
     /// (visitante federado). Ignorado depois de escolhido.

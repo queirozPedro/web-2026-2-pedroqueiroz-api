@@ -16,7 +16,7 @@ namespace CumbucaSaas.API.Controllers;
 [Route("api/pratos")]
 public sealed class PratosController(IMediator mediator, IPratoQueries queries) : ControllerBase
 {
-    /// <summary>Por tipo (principal primeiro) e nome.</summary>
+    /// <summary>Por tipo (na ordem da refeição, proteína primeiro) e nome.</summary>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<PratoViewModel>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<PratoViewModel>>> Listar(CancellationToken cancellationToken) =>
@@ -37,7 +37,7 @@ public sealed class PratosController(IMediator mediator, IPratoQueries queries) 
     public async Task<ActionResult<IReadOnlyList<AlergenoViewModel>>> ListarAlergenos(CancellationToken cancellationToken) =>
         Ok(await queries.ListarAlergenosAsync(cancellationToken));
 
-    /// <param name="Tipo">"principal", "guarnicao", "salada", "sobremesa" ou "bebida".</param>
+    /// <param name="Tipo">"proteina", "proteina_vegetariana", "guarnicao", "salada", "sobremesa", "bebida" ou "outros".</param>
     /// <param name="AlergenoIds">Ids de GET /api/alergenos (lista vazia se não tiver).</param>
     public sealed record PratoRequest(string Nome, string Tipo, string? Descricao, IReadOnlyList<int> AlergenoIds);
 

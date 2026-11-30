@@ -103,15 +103,20 @@ public class CalendarioRefeicao : AggregateRoot, IPertenceAoTenant
     }
 
     /// <summary>Cria o registro de produção do turno ou corrige o atual.</summary>
-    public void RegistrarProducao(int quantidadeProduzida, string? observacoes)
+    public void RegistrarProducao(
+        int quantidadeProduzida,
+        decimal? quilosProduzidos,
+        decimal? quilosSobra,
+        int? pessoasAtendidas,
+        string? observacoes)
     {
         if (Producao is null)
         {
-            Producao = new Producao(quantidadeProduzida, observacoes);
+            Producao = new Producao(quantidadeProduzida, quilosProduzidos, quilosSobra, pessoasAtendidas, observacoes);
         }
         else
         {
-            Producao.Atualizar(quantidadeProduzida, observacoes);
+            Producao.Atualizar(quantidadeProduzida, quilosProduzidos, quilosSobra, pessoasAtendidas, observacoes);
         }
     }
 

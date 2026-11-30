@@ -13,7 +13,13 @@ public sealed record CardapioDoDiaViewModel(
     IReadOnlyList<PratoDoCardapioViewModel> Pratos,
     string CategoriaNutricional);
 
-public sealed record ProducaoViewModel(int QuantidadeProduzida, string? Observacoes);
+/// <summary>Produção do turno; quilos e pessoas vêm nulos quando não foram informados.</summary>
+public sealed record ProducaoViewModel(
+    int QuantidadeProduzida,
+    string? Observacoes,
+    decimal? QuilosProduzidos,
+    decimal? QuilosSobra,
+    int? PessoasAtendidas);
 
 /// <summary>Valores informados no fechamento; ValorTotal é o arrecadado real do turno.</summary>
 public sealed record FechamentoCaixaViewModel(decimal ValorDinheiro, decimal ValorPix, decimal ValorTotal);
@@ -66,6 +72,7 @@ public sealed class CalendarioQueries(string connectionString, ITenantAtual tena
         SELECT c."Id", c."Data", c."TurnoId", c."Abertura", c."Fechamento", c."Observacoes",
                ca."Id" AS "CardapioId", ca."Nome" AS "CardapioNome", ca."CategoriaNutricional",
                pr."QuantidadeProduzida", pr."Observacoes" AS "ObservacoesProducao",
+               pr."QuilosProduzidos", pr."QuilosSobra", pr."PessoasAtendidas",
                fc."ValorDinheiro", fc."ValorPix",
                EXISTS (SELECT 1 FROM "RegistrosConsumo" r WHERE r."CalendarioRefeicaoId" = c."Id")
                    OR EXISTS (SELECT 1 FROM "Feedbacks" f WHERE f."CalendarioRefeicaoId" = c."Id") AS "CardapioTravado",
@@ -166,7 +173,12 @@ public sealed class CalendarioQueries(string connectionString, ITenantAtual tena
                     linha.CategoriaNutricional!),
             linha.QuantidadeProduzida is null
                 ? null
-                : new ProducaoViewModel(linha.QuantidadeProduzida.Value, linha.ObservacoesProducao),
+                : new ProducaoViewModel(
+                    linha.QuantidadeProduzida.Value,
+                    linha.ObservacoesProducao,
+                    linha.QuilosProduzidos,
+                    linha.QuilosSobra,
+                    linha.PessoasAtendidas),
             linha.ValorDinheiro is null
                 ? null
                 : new FechamentoCaixaViewModel(
@@ -192,6 +204,9 @@ public sealed class CalendarioQueries(string connectionString, ITenantAtual tena
         public string? CategoriaNutricional { get; init; }
         public int? QuantidadeProduzida { get; init; }
         public string? ObservacoesProducao { get; init; }
+        public decimal? QuilosProduzidos { get; init; }
+        public decimal? QuilosSobra { get; init; }
+        public int? PessoasAtendidas { get; init; }
         public decimal? ValorDinheiro { get; init; }
         public decimal? ValorPix { get; init; }
         public bool CardapioTravado { get; init; }

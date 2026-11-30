@@ -46,6 +46,9 @@ internal sealed class CalendarioRefeicaoEntityTypeConfiguration : IEntityTypeCon
             producao.WithOwner().HasForeignKey("CalendarioRefeicaoId");
 
             producao.Property(p => p.QuantidadeProduzida).IsRequired();
+            producao.Property(p => p.QuilosProduzidos).HasPrecision(8, 2);
+            producao.Property(p => p.QuilosSobra).HasPrecision(8, 2);
+            producao.Property(p => p.PessoasAtendidas);
             producao.Property(p => p.Observacoes).HasMaxLength(Producao.ObservacoesTamanhoMaximo);
         });
 
