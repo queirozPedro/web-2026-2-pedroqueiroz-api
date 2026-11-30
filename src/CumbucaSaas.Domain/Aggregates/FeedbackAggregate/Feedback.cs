@@ -59,8 +59,9 @@ public class Feedback : AggregateRoot, IPertenceAoTenant
     public IReadOnlyCollection<RespostaFeedback> Respostas => _respostas.AsReadOnly();
 
     /// <summary>
-    /// Estudante envia o feedback com nota para todas as categorias de avaliação: o
-    /// dashboard calcula a média de cada categoria sobre todos os feedbacks.
+    /// Estudante avalia uma refeição com nota para cada critério do assunto
+    /// (<see cref="CategoriaAvaliacao.DoAssunto"/>), nem mais nem menos: o dashboard calcula a
+    /// média de cada critério sobre os feedbacks que o avaliaram.
     /// </summary>
     public static Feedback Enviar(
         int estudanteId,
@@ -75,10 +76,18 @@ public class Feedback : AggregateRoot, IPertenceAoTenant
             throw new DomainException("Escreva o comentário do feedback.");
         }
 
-        var faltando = Enumeration.GetAll<CategoriaAvaliacao>().Where(c => !notas.ContainsKey(c)).ToList();
+        var criterios = CategoriaAvaliacao.DoAssunto(categoriaFeedbackId);
+        var faltando = criterios.Where(c => !notas.ContainsKey(c)).ToList();
         if (faltando.Count > 0)
         {
             throw new DomainException($"Faltam notas para: {string.Join(", ", faltando)}.");
+        }
+
+        var sobrando = notas.Keys.Where(c => !criterios.Contains(c)).ToList();
+        if (sobrando.Count > 0)
+        {
+            throw new DomainException(
+                $"Este assunto não avalia: {string.Join(", ", sobrando)}. Critérios dele: {string.Join(", ", criterios)}.");
         }
 
         var feedback = new Feedback(estudanteId, calendarioRefeicaoId, data, categoriaFeedbackId, comentario.Trim());

@@ -7,7 +7,11 @@ using Npgsql;
 
 namespace CumbucaSaas.API.Queries;
 
-public sealed record CategoriaFeedbackViewModel(int Id, string Nome, string Descricao);
+/// <summary>
+/// Assunto do feedback. Criterios: nomes dos critérios que a avaliação de uma refeição com este
+/// assunto pede (ex.: "tempo_espera", "organizacao"), na ordem da tela.
+/// </summary>
+public sealed record CategoriaFeedbackViewModel(int Id, string Nome, string Descricao, IReadOnlyList<string> Criterios);
 
 public interface IFeedbackQueries
 {
@@ -119,10 +123,13 @@ public sealed class FeedbackQueries(string connectionString, ITenantAtual tenant
             """;
 
         await using var conexao = new NpgsqlConnection(connectionString);
-        var categorias = await conexao.QueryAsync<CategoriaFeedbackViewModel>(
+        var categorias = await conexao.QueryAsync<(int Id, string Nome, string Descricao)>(
             new CommandDefinition(sql, cancellationToken: cancellationToken));
 
-        return categorias.ToList();
+        return categorias
+            .Select(c => new CategoriaFeedbackViewModel(
+                c.Id, c.Nome, c.Descricao, CategoriaAvaliacao.DoAssunto(c.Id).Select(x => x.Name).ToList()))
+            .ToList();
     }
 
     /// <summary>Respostas da equipe de cada feedback, da mais antiga para a mais nova.</summary>

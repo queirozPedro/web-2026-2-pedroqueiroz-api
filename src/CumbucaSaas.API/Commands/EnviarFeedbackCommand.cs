@@ -41,19 +41,16 @@ public sealed class EnviarFeedbackCommandValidator : AbstractValidator<EnviarFee
         RuleFor(c => c.CategoriaFeedbackId).GreaterThan(0).WithMessage("Escolha o assunto.");
         RuleFor(c => c.Comentario).NotEmpty().MaximumLength(Feedback.ComentarioTamanhoMaximo);
 
-        var categorias = Enumeration.GetAll<CategoriaAvaliacao>().Select(c => c.Name).ToList();
-
-        // Refeição: uma nota para cada categoria. Stop: sem notas, nem tenta conferir as
-        // categorias (evita NullReference no Must).
+        // Refeição: uma nota para cada critério do assunto (CategoriaAvaliacao.DoAssunto), nem
+        // mais nem menos. Stop: sem notas, nem tenta conferir os nomes (evita NullReference).
         When(c => c.CalendarioRefeicaoId is not null, () =>
         {
             RuleFor(c => c.Notas)
                 .Cascade(CascadeMode.Stop)
                 .NotNull()
-                .WithMessage($"Informe uma nota para cada categoria: {string.Join(", ", categorias)}.")
-                .Must(notas => categorias.All(nome => notas!.Keys.Any(k => string.Equals(k, nome, StringComparison.OrdinalIgnoreCase)))
-                               && notas!.Count == categorias.Count)
-                .WithMessage($"Informe uma nota para cada categoria: {string.Join(", ", categorias)}.");
+                .WithMessage(c => $"Informe uma nota para cada item: {Criterios(c)}.")
+                .Must((c, notas) => NotasDoAssunto(c.CategoriaFeedbackId, notas!))
+                .WithMessage(c => $"Informe uma nota para cada item deste assunto: {Criterios(c)}.");
 
             RuleForEach(c => c.Notas)
                 .Must(par => par.Value is >= Avaliacao.NotaMinima and <= Avaliacao.NotaMaxima)
@@ -66,6 +63,17 @@ public sealed class EnviarFeedbackCommandValidator : AbstractValidator<EnviarFee
             .Must(notas => notas is null || notas.Count == 0)
             .When(c => c.CalendarioRefeicaoId is null)
             .WithMessage("O feedback geral não leva notas; elas são só para a avaliação de uma refeição.");
+    }
+
+    private static string Criterios(EnviarFeedbackCommand c) =>
+        string.Join(", ", CategoriaAvaliacao.DoAssunto(c.CategoriaFeedbackId).Select(x => x.Name));
+
+    /// <summary>As chaves são exatamente os critérios do assunto (sem diferenciar maiúsculas).</summary>
+    private static bool NotasDoAssunto(int categoriaFeedbackId, IReadOnlyDictionary<string, int> notas)
+    {
+        var criterios = CategoriaAvaliacao.DoAssunto(categoriaFeedbackId).Select(x => x.Name).ToList();
+        return notas.Count == criterios.Count
+               && criterios.All(nome => notas.Keys.Any(k => string.Equals(k, nome, StringComparison.OrdinalIgnoreCase)));
     }
 }
 
@@ -128,7 +136,7 @@ public sealed class EnviarFeedbackCommandHandler(
                 return Result.Fail<int>(new ConflitoError("Você já avaliou esta refeição."));
             }
 
-            // O validator já garantiu nomes válidos (sem diferenciar maiúsculas) e uma nota por categoria.
+            // O validator já garantiu os critérios do assunto (sem diferenciar maiúsculas), um de cada.
             var notas = command.Notas!.ToDictionary(
                 par => Enumeration.FromName<CategoriaAvaliacao>(par.Key),
                 par => par.Value);

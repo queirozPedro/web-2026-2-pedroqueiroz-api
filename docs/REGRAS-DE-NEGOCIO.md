@@ -324,14 +324,28 @@ O **estudante logado** com vínculo ativo manda feedback de dois jeitos. **Geral
 (`calendarioRefeicaoId` nulo): só o assunto e o comentário, **sem notas** (mandar notas dá 400),
 quantos quiser; não entra nas médias do dashboard. Ou **avalia uma refeição servida** (`calendarioRefeicaoId`:
 um dia + turno do calendário e, por ela, o cardápio): um assunto (categoria de feedback), um
-comentário (até 2000 caracteres) e uma **nota de 1 a 5 para cada uma das 7 categorias de
-avaliação**: qualidade, sabor, temperatura, variedade, atendimento, limpeza e estrutura.
+comentário (até 2000 caracteres) e uma **nota de 1 a 5 para cada critério do assunto**
+(`CategoriaAvaliacao.DoAssunto`; `GET /api/categorias-feedback` devolve os `criterios` de cada um):
+
+| Assunto | Critérios avaliados |
+|---|---|
+| 1 Cardápio | qualidade, sabor, temperatura, variedade |
+| 2 Filas e espera | tempo de espera (`tempo_espera`), organização, atendimento |
+| 3 Atendimento | atendimento, tempo de espera, organização |
+| 4 Higiene | limpeza, estrutura |
+| 5 Estrutura | estrutura, limpeza, organização |
+| 6 Preço | custo-benefício (`custo_beneficio`), qualidade, variedade |
+
+Assunto sem mapa próprio pede os 7 critérios antigos (qualidade, sabor, temperatura, variedade,
+atendimento, limpeza e estrutura). Os critérios ficam gravados pelo Id em `Avaliacoes.CategoriaId`
+(1 a 7 os antigos; 8 tempo de espera, 9 organização, 10 custo-benefício).
 - A refeição precisa ter cardápio e **já ter sido servida**: dia anterior a hoje, ou hoje depois
   da abertura do turno (UTC-3). Antes disso, 409.
 - **Um feedback por estudante em cada refeição** (índice único `EstudanteId +
   CalendarioRefeicaoId`; repetir dá 409).
-- **As 7 notas são obrigatórias** na refeição (o dashboard calcula a média de cada categoria
-  sobre os feedbacks de refeição).
+- **Todas as notas do assunto são obrigatórias, e só elas** (faltar ou sobrar critério dá 400). O
+  dashboard calcula a média de cada critério **sobre os feedbacks que o avaliaram** e só mostra os
+  critérios avaliados no período; feedbacks de antes desta regra têm os 7 critérios antigos.
 - A data do feedback é a do envio (UTC-3). O status começa em `novo`. As listas devolvem
   `refeicao: { id, data, turno, cardapio }` (nula no feedback geral e nos de antes dos cardápios) e `notas` vazio (`{}`) no geral.
 - O funcionário muda o status: `novo` → `em_analise` → `resolvido` (qualquer ordem). Mudar o
@@ -454,7 +468,7 @@ front (`cumbuca-web/src/app/pages/dashboard/dashboard.utils.ts`).
 Regras do front:
 - **Alerta de excesso**: excedente acima de **10%** do produzido no turno.
 - **Alerta de arrecadação**: arrecadado mais de **2%** abaixo do estimado.
-- **Nota baixa**: média de categoria abaixo de **3,5**.
+- **Nota baixa**: média de um critério abaixo de **3,5** (só os avaliados no período).
 - **Estimativa de produção** para uma data: média servida nas **últimas 4 ocorrências do mesmo dia
   da semana** e turno, mais **5%** de margem, arredondada para cima de 5 em 5.
 - Período sem turnos com movimento: aviso "Não existem dados para o período selecionado".
