@@ -64,14 +64,18 @@ public sealed class UsuarioQueries(string connectionString, ITenantAtual tenantA
                 linha.Nome,
                 linha.DataNascimento is null ? null : DateOnly.FromDateTime(linha.DataNascimento.Value),
                 Enumeration.FromValue<Perfil>(linha.PerfilId).Name,
-                linha.CadastroConcluidoEm is not null && linha.PerfilEscolhidoEm is not null,
+                linha.CadastroConcluidoEm is not null && PerfilEscolhido(linha),
                 linha.Tenant,
                 null,
                 linha.Matricula,
                 linha.Curso,
                 linha.TenantId,
-                linha.PerfilEscolhidoEm is not null);
+                PerfilEscolhido(linha));
     }
+
+    /// <summary>Igual a Usuario.PerfilEscolhido: o funcionário nunca escolhe.</summary>
+    private static bool PerfilEscolhido(Linha linha) =>
+        linha.PerfilEscolhidoEm is not null || !Enumeration.FromValue<Perfil>(linha.PerfilId).LoginGoogle;
 
     /// <summary>Formato bruto do Npgsql: date chega como DateTime.</summary>
     private sealed class Linha

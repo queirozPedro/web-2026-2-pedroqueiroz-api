@@ -103,7 +103,11 @@ public class Usuario : AggregateRoot, IPertenceAoTenant
     /// </summary>
     public DateTime? PerfilEscolhidoEm { get; private set; }
 
-    public bool PerfilEscolhido => PerfilEscolhidoEm is not null;
+    /// <summary>
+    /// O funcionário nunca escolhe (o perfil vem do login com e-mail e senha), mesmo nas contas
+    /// anteriores à coluna, que ficaram com <see cref="PerfilEscolhidoEm"/> nulo.
+    /// </summary>
+    public bool PerfilEscolhido => PerfilEscolhidoEm is not null || !Perfil.LoginGoogle;
 
     public bool CadastroCompleto => CadastroConcluidoEm is not null && PerfilEscolhido;
 

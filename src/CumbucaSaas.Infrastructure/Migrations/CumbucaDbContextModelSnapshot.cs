@@ -656,6 +656,9 @@ namespace CumbucaSaas.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("PerfilId");
 
+                    b.Property<DateTime?>("PerfilEscolhidoEm")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("TenantId")
                         .HasColumnType("integer");
 
